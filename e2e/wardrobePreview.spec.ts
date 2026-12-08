@@ -44,6 +44,21 @@ for (const viewport of [
     const sitPosition = await base.evaluate((el) => getComputedStyle(el).backgroundPosition);
     expect([frontPosition, backPosition]).not.toContain(sitPosition);
     await expect(hat).toHaveCSS('background-position', sitPosition);
+    const modal = wardrobe.locator('.catalog-modal');
+    if (viewport.width <= 580) {
+      await expect(modal).toHaveCSS('overflow-y', 'auto');
+      const heading = wardrobe.getByText('Wardrobe & Style', { exact: true });
+      await heading.scrollIntoViewIfNeeded();
+      await expect(heading).toBeInViewport();
+      await wardrobe.getByRole('button', { name: /Headwear/ }).click({ timeout: 5000 });
+      const hatItem = wardrobe.getByRole('img', { name: 'Trapper Hat' });
+      await hatItem.scrollIntoViewIfNeeded();
+      await expect(hatItem).toBeInViewport();
+      await expect(wardrobe.getByRole('img', { name: 'Pink Llama Sweater' })).toHaveCount(0);
+    } else {
+      await expect(modal).toHaveCSS('overflow-y', 'hidden');
+    }
+
     await wardrobe.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(wardrobe).toHaveCount(0);
   });

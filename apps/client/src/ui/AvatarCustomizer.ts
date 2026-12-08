@@ -282,7 +282,6 @@ export class AvatarCustomizer {
       border: 1px solid rgba(40, 48, 56, 0.24);
       border-radius: 16px;
       box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
-      overflow: hidden;
       display: grid;
       gap: 0;
     `;
