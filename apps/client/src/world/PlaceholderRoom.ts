@@ -10,7 +10,7 @@ import {
 } from '@babylonjs/core';
 
 /**
- * Creates a cozy MegaPlanet / YoWorld styled isometric cutaway room.
+ * Creates a cozy Garden-styled isometric cutaway room.
  * - 14m × 14m apartment loft dimensions
  * - Back-Left and Back-Right walls with baseboards and architectural depth
  * - Interior Exit Door on back-left wall
@@ -22,7 +22,7 @@ export function createPlaceholderRoom(scene: Scene): AbstractMesh[] {
   const roomHalf = 7; // 14m x 14m room
 
   // ─── MATERIALS ────────────────────────────────────────────────────────────
-  // Warm Scandinavian oak hardwood floor (YoWorld / MegaPlanet warmth)
+  // Warm Scandinavian oak hardwood floor (Garden warmth)
   const floorMat = new StandardMaterial('floor_mat', scene);
   floorMat.diffuseColor = new Color3(0.76, 0.62, 0.48); // Warm honey oak
   floorMat.specularColor = new Color3(0.08, 0.08, 0.08);
@@ -241,6 +241,6 @@ export function createPlaceholderRoom(scene: Scene): AbstractMesh[] {
   roomLight.intensity = 0.45;
   roomLight.diffuse = new Color3(1.0, 0.96, 0.92); // Warm light
 
-  console.log('[PlaceholderRoom] Created MegaPlanet-style isometric cutaway loft.');
+  console.log('[PlaceholderRoom] Created Garden-styled isometric cutaway loft.');
   return meshes;
 }

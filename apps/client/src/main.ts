@@ -224,7 +224,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   document.getElementById('btn-nav-logout')?.addEventListener('click', handleLogout);
 
-  // ── MegaPlanet / YoWorld Floating Dock & Quick Actions ────────────────────
+  // ── Sanctuary Dock & Quick Actions ────────────────────
   document.getElementById('btn-quick-shop-coins')?.addEventListener('click', () => {
     shopModal.open().catch(console.error);
   });
