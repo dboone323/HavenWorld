@@ -13,14 +13,14 @@ export class PetManagementPanel {
     overlay.id = 'pet-modal-overlay';
     overlay.style.cssText = `
       position: fixed; inset: 0; background: rgba(0,0,0,0.6);
-      display: flex; align-items: center; justify-content: center;
+      display: flex; align-items: center; justify-content: center; padding: 12px;
       z-index: 10000; font-family: inherit;
     `;
 
     const panel = document.createElement('div');
     panel.style.cssText = `
       background: #1e1e38; border: 1px solid rgba(255,255,255,0.18);
-      border-radius: 16px; width: 400px; max-height: 85vh; overflow-y: auto;
+      border-radius: 16px; width: min(100%, 400px); box-sizing: border-box; max-height: 85vh; overflow-y: auto;
       color: #fff; padding: 24px; box-shadow: 0 12px 48px rgba(0,0,0,0.6);
     `;
 
@@ -37,9 +37,9 @@ export class PetManagementPanel {
 
         <div style="background:rgba(255,255,255,0.05); padding:16px; border-radius:12px; margin-bottom:16px;">
           <h3 style="margin:0 0 12px; font-size:1rem;">Adopt a New Pet</h3>
-          <div style="display:flex; gap:10px; margin-bottom:12px;">
+          <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
             <select id="pet-type-select" style="
-              flex:1; background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.2);
+              flex:1 1 8rem; min-width:0; max-width:100%; background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.2);
               border-radius:8px; color:#fff; padding:8px 12px; font-size:0.9rem;
             ">
               <option value="CAT">🐱 Cat</option>
@@ -47,7 +47,7 @@ export class PetManagementPanel {
               <option value="BABY_DRAGON">🐲 Baby Dragon</option>
             </select>
             <input id="pet-name-input" type="text" placeholder="Pet Name" maxlength="16" style="
-              flex:1; background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.2);
+              flex:1 1 8rem; min-width:0; max-width:100%; background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.2);
               border-radius:8px; color:#fff; padding:8px 12px; font-size:0.9rem;
             " />
           </div>
