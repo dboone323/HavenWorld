@@ -47,7 +47,7 @@ This guide walks you step-by-step through configuring **Supabase** (for your Pos
 1. Log in to [Supabase](https://supabase.com/dashboard).
 2. Click **"New Project"** and select your organization.
 3. Fill in the project details:
-   - **Name**: `havenworld-game` (or `miniworld-game`)
+   - **Name**: `havenworld-game` (or `garden-game`)
    - **Database Password**: Generate a secure password and save it in a password manager.
    - **Region**: Choose a region geographically close to you (e.g., `East US (North Virginia) - us-east-1` or `Central US`).
    - **Pricing Plan**: Free tier (includes 500MB database, 50,000 monthly active users, and 1GB storage).

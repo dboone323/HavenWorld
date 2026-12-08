@@ -25,7 +25,7 @@ The goal of Week 1 is to take the project from architectural concept to a **full
 - [x] Overhead comic-style speech bubbles that follow moving avatars with automatic 6-second fade-out.
 - [x] Persistent room chat log with timestamps and player names.
 
-### Day 4: Room Decorating / Pad Builder Mode (MegaPlanet Inspired)
+### Day 4: Room Decorating / Pad Builder Mode (Garden Inspired)
 - [x] "Edit Room" mode toggle with grid preview overlay.
 - [x] Furniture catalog: Cozy Sofa, Retro TV, Monstera Houseplant, Low Coffee Table, Neon Arcade Sign, and Arcade Cabinet.
 - [x] Click-to-place, drag-to-reposition, and rotation controls.

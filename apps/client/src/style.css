@@ -364,7 +364,7 @@ body {
   box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
 }
 
-/* ── Room Nav & HUD Container (MegaPlanet & YoWorld Dual Docks) ───────────── */
+/* ── Room Nav & HUD Container (Sanctuary Dual Docks) ───────────── */
 #room-nav {
   position:   absolute;
   inset:      0;
@@ -576,7 +576,7 @@ body {
   transform: scale(1.15);
 }
 
-/* ── Bottom Left Room Controls Card (MegaPlanet style) ───────────────────── */
+/* ── Bottom Left Room Controls Card (Meadow Style) ───────────────────── */
 .hud-room-controls {
   position: absolute;
   bottom: 16px;
