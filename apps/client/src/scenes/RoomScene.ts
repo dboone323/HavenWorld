@@ -158,7 +158,7 @@ export async function createRoomScene(
   camera.inputs.removeByType('ArcRotateCameraPointersInput');
   camera.inputs.removeByType('ArcRotateCameraKeyboardMoveInput');
 
-  // ── Lighting & Shadows (MegaPlanet warm studio lighting) ──────────────────
+  // ── Lighting & Shadows (Garden warm studio lighting) ──────────────────
   const ambientLight = new HemisphericLight('ambientLight', new Vector3(0, 1, 0), scene);
   ambientLight.intensity = 0.85;
   ambientLight.diffuse = new Color3(1.0, 0.98, 0.95);

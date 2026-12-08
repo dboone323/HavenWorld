@@ -1,9 +1,9 @@
-# Game Design Document (GDD): HavenWorld (Codename: MiniWorld)
+# Game Design Document (GDD): HavenWorld
 
 ## 1. Vision, Theme & Emotional Hook
 
 ### 1.1 The High Concept
-**HavenWorld** is an interactive, browser-and-app social virtual world designed as a cozy, tranquil sanctuary for players seeking to escape daily stress, decompress, and express their creativity. Combining the responsive, charming room-decorating and mini-game craft of *MegaPlanet / MiniPlanet* with the rich social economy, housing networks, and player-driven events of *YoWorld*, HavenWorld provides a warm, nostalgic "third place" on the internet.
+**HavenWorld** is an interactive, browser-and-app social virtual world designed as a cozy, tranquil sanctuary for players seeking to escape daily stress, decompress, and express their creativity. Combining the responsive, charming room-decorating and mini-game craft of cozy *Garden* spaces with the rich social economy, housing networks, and player-driven events of *YoWorld*, HavenWorld provides a warm, nostalgic "third place" on the internet.
 
 ### 1.2 The Marketing Anchor: "Your Escape from Reality"
 - **The Modern Problem**: Traditional social networks are high-friction, toxic, algorithmic, and anxiety-inducing. Most modern MMOs require relentless grinding or intense competitive focus.
@@ -61,7 +61,7 @@ Avatars are constructed using a multi-layer 2D sprite composite system:
 - **Coordinate Grid**: 16x16 or 24x24 tile grid with fine 0.5-tile sub-positioning.
 - **Dynamic Z-Sorting**: Automated depth calculation based on `(Y_pos + Z_elevation)` ensures avatars and objects correctly occlude items behind them.
 
-### 4.2 Multi-Layered Surface Parenting (MegaPlanet Style)
+### 4.2 Multi-Layered Surface Parenting (Garden Style)
 - Objects have metadata specifying whether they can act as a **surface** (e.g., tables, desks, shelves, rugs).
 - Placing an item (e.g., coffee mug, lamp, laptop) on top of a table binds the item to the parent surface. Moving the table moves all placed items simultaneously.
 
@@ -114,7 +114,7 @@ Player-to-player trading follows a strict, non-reversible **Two-Step Escrow Hand
 ## 7. Mini-Games & Leisure Activities
 
 ### 7.1 "Sanctuary Pizza Chef" (Arcade Job)
-- Inspired by MegaPlanet’s signature favorite.
+- Inspired by *Garden* favorites.
 - Fast-paced, cozy culinary time-management game.
 - Customers arrive with pizza orders (e.g., Thin Crust + Pesto + Mozzarella + Mushrooms + Basil).
 - Players click ingredients in sequence, bake, slice, and serve before the patience meter depletes.

@@ -8,6 +8,7 @@ import { socketService } from '../services/socket';
 import { showToast } from './ToastNotification';
 import { SERVER_URL, assetUrl } from '../config';
 import { DraggablePanel } from './DraggablePanel';
+import './AvatarCustomizer.css';
 
 interface CatalogItem {
   id: string;
@@ -281,9 +282,7 @@ export class AvatarCustomizer {
       border: 1px solid rgba(40, 48, 56, 0.24);
       border-radius: 16px;
       box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
-      overflow: hidden;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 300px;
       gap: 0;
     `;
 
@@ -291,7 +290,8 @@ export class AvatarCustomizer {
     modal.appendChild(this.buildPreviewCard());
 
     el.appendChild(modal);
-    DraggablePanel.makeDraggable(modal);
+    const handle = modal.querySelector<HTMLElement>('.wardrobe-preview-title');
+    if (handle) DraggablePanel.makeDraggable(modal, handle);
     return el;
   }
 
@@ -482,10 +482,10 @@ export class AvatarCustomizer {
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: space-between;
     `;
 
     const title = document.createElement('div');
+    title.className = 'wardrobe-preview-title';
     title.style.cssText = 'font-size: 12pt; font-weight: 900; color: #363c41; margin-bottom: 8px;';
     title.textContent = 'Avatar Preview';
     card.appendChild(title);
@@ -496,7 +496,6 @@ export class AvatarCustomizer {
     stage.style.cssText = `
       position: relative;
       width: 100%;
-      height: 330px;
       border-radius: 14px;
       border: 1px solid #d6dade;
       background: radial-gradient(circle at 50% 40%, rgba(255,255,255,0.98) 0, rgba(239,242,243,0.95) 50%, rgba(220,226,229,0.95) 100%);
@@ -506,10 +505,9 @@ export class AvatarCustomizer {
       overflow: hidden;
     `;
 
-    // #wardrobe-avatar container (170px x 290px)
+    // Match the full sprite cell rather than masking its sides.
     const avatarBox = document.createElement('div');
     avatarBox.id = 'wardrobe-avatar';
-    avatarBox.style.cssText = 'position: relative; width: 170px; height: 290px;';
 
     // Stacked layers
     const layerNames = ['wings', 'base', 'bottom', 'top', 'shoes', 'eyes', 'mask', 'hair', 'hat'];
@@ -628,17 +626,12 @@ export class AvatarCustomizer {
     const sourceX1 = Math.round((cellCol + 1) * sheetW / cols);
     const sourceY0 = Math.round(cellRow * sheetH / rows);
     const sourceY1 = Math.round((cellRow + 1) * sheetH / rows);
-    const sourceCellHeight = sourceY1 - sourceY0;
-
-    const displayW = 170;
-    const displayH = 290;
-    const scale = displayH / sourceCellHeight;
-    const sourceCellCenterX = (sourceX0 + sourceX1) / 2;
-    const bgX = (displayW / 2) - (sourceCellCenterX * scale);
-    const bgY = -(sourceY0 * scale);
-
-    const bgSize = `${sheetW * scale}px ${sheetH * scale}px`;
-    const bgPos = `${bgX}px ${bgY}px`;
+    const cellWidth = sourceX1 - sourceX0;
+    const cellHeight = sourceY1 - sourceY0;
+    const bgSize = `${100 * sheetW / cellWidth}% ${100 * sheetH / cellHeight}%`;
+    // Percentage background positions are relative to the size difference,
+    // so the selected cell still aligns as the preview box scales.
+    const bgPos = `${100 * sourceX0 / (sheetW - cellWidth)}% ${100 * sourceY0 / (sheetH - cellHeight)}%`;
 
     const setLayerStyle = (el: HTMLElement | undefined, url: string | null) => {
       if (!el) return;
