@@ -35,6 +35,7 @@ export interface HavenMeshMetadata {
 declare global {
   interface Window {
     __havenRoomReady?: boolean;
+    __havenChibiStandinsSpawned?: boolean;
     __havenRoomId?: string;
     __havenAvatarController?: unknown;
     __havenEngine?: unknown;

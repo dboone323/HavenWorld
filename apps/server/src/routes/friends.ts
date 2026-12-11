@@ -132,7 +132,7 @@ router.post('/block', requireAuth, async (req: AuthRequest, res) => {
     },
   });
 
-  const blocked = await prisma.friend.create({
+  await prisma.friend.create({
     data: {
       requesterId: userId,
       addresseeId: targetUserId,
@@ -189,16 +189,7 @@ router.get('/:friendId/location', requireAuth, async (req: AuthRequest, res) => 
   }
 
   // If in roomManager, find roomId
-  let roomId: string | null = null;
-  for (const [rId, room] of (roomManager as any).rooms.entries()) {
-    for (const p of room.players.values()) {
-      if (p.id === friendId) {
-        roomId = rId;
-        break;
-      }
-    }
-    if (roomId) break;
-  }
+  const roomId = roomManager.getPlayerRoomId(friendId);
 
   if (!roomId) {
     return res.json({ isOnline: true, roomId: null, canFollow: false, reason: 'ROOM_PRIVATE' });

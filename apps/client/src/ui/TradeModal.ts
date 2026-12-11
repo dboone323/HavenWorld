@@ -215,7 +215,7 @@ export class TradeModal {
         if (typeof val === 'string' && val) equippedIds.add(val);
       }
 
-      this.myInventory = (data || []).filter((item: any) => {
+      this.myInventory = ((data || []) as InventoryItem[]).filter((item) => {
         // Enforce isTradeable and exclude equipped items
         return item.isTradeable === true && !equippedIds.has(item.itemId);
       });

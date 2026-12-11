@@ -69,12 +69,12 @@ export class ShopModal {
         title: 'Item Purchased!',
         subtitle: `${data.item?.name || 'Item'} added to your inventory.`,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       audioEngine.playError();
       showToast({
         icon: '⚠️',
         title: 'Purchase error',
-        subtitle: err?.message || 'Error processing purchase',
+        subtitle: err instanceof Error ? err.message : 'Error processing purchase',
       });
     }
   }

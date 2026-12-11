@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole, AuthRequest } from '../middleware/auth';
 import { FeedbackService } from '../services/FeedbackService';
+import { getErrorMessage } from '../errors';
 
 const router = Router();
 
@@ -16,8 +17,8 @@ router.post('/', requireAuth, async (req: AuthRequest, res) => {
   try {
     const feedback = await FeedbackService.submitFeedback(userId, { type, title, message });
     return res.status(201).json(feedback);
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message || 'Failed to submit feedback' });
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err, 'Failed to submit feedback') });
   }
 });
 

@@ -29,13 +29,16 @@ private _avatarHash: string = '';
     this.mesh.isPickable = true;
 
     if (parent) {
-      const parentNode = parent;
+      const parentNode = parent as BABYLON.Node & {
+        getAbsolutePosition?: () => BABYLON.Vector3;
+        position?: BABYLON.Vector3;
+      };
       const followObserver = () => {
         if (!this.mesh || this.mesh.isDisposed()) return;
-        if (!parentNode || (parentNode as any).isDisposed?.()) return;
-        const p = (parentNode as BABYLON.AbstractMesh).getAbsolutePosition
-          ? (parentNode as BABYLON.AbstractMesh).getAbsolutePosition()
-          : (parentNode as any).position;
+        if (!parentNode || parentNode.isDisposed()) return;
+        const p = typeof parentNode.getAbsolutePosition === 'function'
+          ? parentNode.getAbsolutePosition()
+          : parentNode.position;
         if (p) {
           const yOffset = this.currentAction === 'sit' ? 1.05 : 1.525;
           this.mesh.position.set(p.x, p.y + yOffset, p.z);

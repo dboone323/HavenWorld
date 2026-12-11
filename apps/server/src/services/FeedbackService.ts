@@ -62,7 +62,7 @@ export class FeedbackService {
     });
 
     return events.map((e) => {
-      const payload = e.payload as any;
+      const payload = e.payload as { type?: string; title?: string; message?: string } | null;
       return {
         id: e.id,
         userId: e.userId,

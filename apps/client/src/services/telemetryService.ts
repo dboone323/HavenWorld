@@ -1,3 +1,5 @@
+import { debugLog } from '../utils/debugLog';
+
 export interface Breadcrumb {
   timestamp: string;
   category: string;
@@ -83,7 +85,7 @@ export class TelemetryService {
     };
 
     if (typeof window !== 'undefined' && window.__HAVEN_DEV__) {
-      console.error('[Telemetry] Captured Error:', payload);
+      debugLog.error('[Telemetry] Captured Error:', payload);
     }
 
     return {

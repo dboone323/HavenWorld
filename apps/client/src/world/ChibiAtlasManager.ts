@@ -1,4 +1,5 @@
 import { assetUrl } from '../config';
+import { debugLog } from '../utils/debugLog';
 
 export interface AtlasFrame {
   frame: {
@@ -56,7 +57,7 @@ export class ChibiAtlasManager {
           img.src = assetUrl('/assets/sprites/avatar/atlas.png');
         });
       } catch (err) {
-        console.warn('[ChibiAtlasManager] Sprite atlas load fallback:', err);
+        debugLog.warn('[ChibiAtlasManager] Sprite atlas load fallback:', err);
       }
     })();
 

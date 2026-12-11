@@ -158,11 +158,6 @@ export class InventoryService {
     }
 
     return await this.client.$transaction(async (tx) => {
-      const sender = await tx.user.findUnique({
-        where: { id: opts.fromUserId },
-        select: { id: true, havenCoins: true },
-      });
-
       const updateRes = await tx.user.updateMany({
         where: { id: opts.fromUserId, havenCoins: { gte: opts.amount } },
         data: { havenCoins: { decrement: opts.amount } },

@@ -1,4 +1,5 @@
 import { prisma } from '../prisma';
+import { logger } from '../monitoring/logger';
 
 export interface DatabaseTelemetryReport {
   status: 'HEALTHY' | 'DEGRADED' | 'DOWN';
@@ -115,7 +116,7 @@ export class DatabaseHealthTelemetryService {
       // Clean up benchmark row
       await prisma.gameEvent.delete({ where: { id: testEvent.id } });
     } catch (err) {
-      console.warn('[DatabaseHealthTelemetryService] Write benchmark failed:', err);
+      logger.warn('[DatabaseHealthTelemetryService] Write benchmark failed:', { error: String(err) });
     }
 
     return {

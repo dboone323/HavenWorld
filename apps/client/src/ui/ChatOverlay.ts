@@ -12,7 +12,7 @@ const MAX_LOG_ENTRIES = 50;
 const RATE_ERR_DURATION = 4000;
 
 export class ChatOverlay {
-  private _container: HTMLElement;
+  private _container: HTMLElement | null;
   private _unsubs: Array<() => void> = [];
   private _errTimer: ReturnType<typeof setTimeout> | null = null;
   private _cooldownUntil = 0;
@@ -23,7 +23,7 @@ export class ChatOverlay {
   public typingManager: TypingIndicatorManager;
 
   constructor(container?: HTMLElement | null, onMessage?: (msg: ChatMessage) => void) {
-    this._container = container || (typeof document !== 'undefined' ? document.body : (null as any));
+    this._container = container || (typeof document !== 'undefined' ? document.body : null);
     this._onMessageCb = onMessage;
     this.typingManager = new TypingIndicatorManager(1500);
     this._handleSendBound = this._handleSend.bind(this);
@@ -138,7 +138,7 @@ export class ChatOverlay {
 
     const username = escapeHtml(msg.username || msg.senderName || 'Player');
     let rawText = msg.text || msg.content || '';
-    if ((msg as any).channel === 'whisper' || rawText.startsWith('[Whisper')) {
+    if ((msg as ChatMessage & { channel?: string }).channel === 'whisper' || rawText.startsWith('[Whisper')) {
       rawText = StreamerModeManager.sanitizeWhisper(rawText);
     }
     const text = escapeHtml(rawText);

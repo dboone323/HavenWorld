@@ -1,24 +1,21 @@
 import { type Request, type Response, type NextFunction } from 'express';
+import { logger } from '../monitoring/logger';
 
 export function globalErrorHandler(
   err: unknown,
   req: Request,
   res: Response,
+  /* eslint-disable-next-line @typescript-eslint/no-unused-vars */
   _next: NextFunction
 ): void {
   const reqUser = (req as Request & { user?: { userId?: string; id?: string } }).user;
   const errObj = err as { status?: number; statusCode?: number; message?: string } | undefined;
 
   // Log full error internally for monitoring & debugging
-  console.error({
-    timestamp: new Date().toISOString(),
+  logger.error('Unhandled request error', err, {
     method: req.method,
     path: req.path,
     userId: reqUser?.userId ?? reqUser?.id ?? 'unauthenticated',
-    error: err instanceof Error ? err.message : String(err),
-    ...(process.env.NODE_ENV !== 'production' && {
-      stack: err instanceof Error ? err.stack : undefined,
-    }),
   });
 
   // Never expose implementation details, file paths, or internal stacks to clients

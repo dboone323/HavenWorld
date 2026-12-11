@@ -1,6 +1,7 @@
 import { prisma } from '../prisma';
 import { getIO } from '../sockets';
 import { SOCKET_EVENTS } from '@havenworld/shared';
+import { logger } from '../monitoring/logger';
 
 export class SeasonalEventService {
   /**
@@ -167,7 +168,7 @@ export class SeasonalEventService {
     }
 
     if (convertedEvents > 0) {
-      console.log(
+      logger.info(
         `[Seasonal] Finalized ${convertedEvents} event(s); converted ${coinsIssued} seasonal currency to HavenCoins`
       );
     }

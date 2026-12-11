@@ -4,6 +4,7 @@ import { SOCKET_EVENTS } from '@havenworld/shared';
 import { audioEngine } from '../audio/AudioEngine';
 import { showToast } from '../ui/ToastNotification';
 import { adjustCoinBalance } from '../ui/currency';
+import { debugLog } from '../utils/debugLog';
 
 /**
  * z-index for the fishing HUD. Modal overlays (shop, passport, trade,
@@ -194,7 +195,7 @@ export class FishingController {
     this.biteTimeout = setTimeout(() => {
       this.biteTimeout = null;
       if (!this.isFishing) return;
-      console.warn('[Fishing] No bite received within 15s — ending session');
+      debugLog.warn('[Fishing] No bite received within 15s — ending session');
       this.endSession();
       showToast({
         icon: '🎣',
@@ -305,7 +306,7 @@ export class FishingController {
         SOCKET_EVENTS.ERROR,
         (data) => {
           if (!this.isFishing) return;
-          console.warn('[Fishing] server error:', data);
+          debugLog.warn('[Fishing] server error:', data);
           this.endSession();
           showToast({
             icon: '⚠️',

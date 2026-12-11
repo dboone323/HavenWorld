@@ -3,6 +3,7 @@ import { SOCKET_EVENTS } from '@shared/events';
 import type { SocketEventType } from '@shared/events';
 import { authService } from './auth';
 import { SERVER_URL } from '../config';
+import { debugLog } from '../utils/debugLog';
 
 // ─── Singleton guard ─────────────────────────────────────────────────────────
 
@@ -125,14 +126,14 @@ export const socketService = {
     emitStatus('connecting');
 
     _socket.on('connect', () => {
-      console.info('[Socket] Connected:', _socket?.id);
+      debugLog.info('[Socket] Connected:', _socket?.id);
       emitStatus('connected');
       // Flush events queued during the handshake (AUTH_JOIN first).
       flushPendingEmits();
     });
 
     _socket.on('disconnect', (reason) => {
-      console.warn('[Socket] Disconnected:', reason);
+      debugLog.warn('[Socket] Disconnected:', reason);
       // The manager retries automatically (reconnect_attempt below drives the
       // banner). Only mark plain 'disconnected' when no retry is in flight.
       if (_status.status !== 'reconnecting' && _status.status !== 'reconnect_failed') {
@@ -141,18 +142,18 @@ export const socketService = {
     });
 
     _socket.on(SOCKET_EVENTS.SERVER_RESTARTING, (data: { message?: string }) => {
-      console.warn('[Socket] Server is restarting for maintenance or an update:', data?.message);
+      debugLog.warn('[Socket] Server is restarting for maintenance or an update:', data?.message);
       emitStatus('reconnecting', 1);
     });
 
     _socket.on('connect_error', (err) => {
-      console.error('[Socket] Connection error:', err.message);
+      debugLog.error('[Socket] Connection error:', err.message);
       if (err.message === 'AUTH_REQUIRED' || err.message === 'AUTH_INVALID') {
         void authService.refresh().then((ok) => {
           if (ok) {
             socketService.updateAuth();
           } else {
-            console.warn('[Socket] Auth failed and token refresh unsuccessful — disconnecting.');
+            debugLog.warn('[Socket] Auth failed and token refresh unsuccessful — disconnecting.');
             socketService.disconnect();
           }
         });
@@ -171,7 +172,7 @@ export const socketService = {
     // Manager; guarded with ?. so the unit-test mock (no Manager) keeps
     // working and these lines are simply skipped there.
     _socket.io?.on('reconnect_attempt', (attempt: number) => {
-      console.warn(`[Socket] Reconnect attempt ${attempt}/${MAX_RECONNECT_ATTEMPTS}`);
+      debugLog.warn(`[Socket] Reconnect attempt ${attempt}/${MAX_RECONNECT_ATTEMPTS}`);
       emitStatus('reconnecting', attempt);
       // Best-effort: refresh the access token in the background so the next
       // handshake carries a live token. refresh() is single-flight, and the
@@ -180,19 +181,19 @@ export const socketService = {
         if (ok) {
           socketService.updateAuth();
         } else if (!authService.token) {
-          console.warn('[Socket] No valid auth session during reconnect; aborting reconnect loop.');
+          debugLog.warn('[Socket] No valid auth session during reconnect; aborting reconnect loop.');
           socketService.disconnect();
         }
       });
     });
 
     _socket.io?.on('reconnect', () => {
-      console.info('[Socket] Reconnected');
+      debugLog.info('[Socket] Reconnected');
       emitStatus('connected');
     });
 
     _socket.io?.on('reconnect_failed', () => {
-      console.error('[Socket] Reconnect attempts exhausted');
+      debugLog.error('[Socket] Reconnect attempts exhausted');
       emitStatus('reconnect_failed', MAX_RECONNECT_ATTEMPTS);
     });
 
@@ -223,7 +224,7 @@ export const socketService = {
       this.connect();
       return;
     }
-    console.info('[Socket] Manual reconnect requested');
+    debugLog.info('[Socket] Manual reconnect requested');
     _socket.io?.reconnection(true);
     _socket.connect();
   },
@@ -236,10 +237,10 @@ export const socketService = {
       return;
     }
     if (_pendingEmits.length >= MAX_PENDING_EMITS) {
-      console.warn(`[Socket] emit('${event}') dropped — queue full while disconnected`);
+      debugLog.warn(`[Socket] emit('${event}') dropped — queue full while disconnected`);
       return;
     }
-    console.warn(`[Socket] socket not connected yet — queueing emit('${event}')`);
+    debugLog.warn(`[Socket] socket not connected yet — queueing emit('${event}')`);
     _pendingEmits.push({ event, args });
     if (!_socket) {
       notifyEmitObservers(event, args);

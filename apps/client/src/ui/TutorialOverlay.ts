@@ -1,6 +1,8 @@
+import { debugLog } from '../utils/debugLog';
 import { authService } from '../services/auth';
 import { SERVER_URL } from '../config';
 import { showToast } from './ToastNotification';
+import { afterOnboardingDialog } from './OnboardingDialogs';
 
 interface TutorialStatus {
   step: number;
@@ -29,8 +31,9 @@ export class TutorialOverlay {
   /** Record a first page-level click/tap so the async auto-open overlay cannot open on top of it. */
   private static onDocumentInteraction(event: Event): void {
     const target = event.target as HTMLElement | null;
-    if (target && TutorialOverlay.overlay !== null && TutorialOverlay.overlay.contains(target)) {
-      return; // a click inside the overlay itself is not a competing interaction
+    if (target && (TutorialOverlay.overlay?.contains(target) ||
+      document.getElementById('daily-login-modal')?.contains(target))) {
+      return; // Completing an onboarding dialog is not a competing page interaction.
     }
     TutorialOverlay.userInteracted = true;
   }
@@ -68,8 +71,10 @@ export class TutorialOverlay {
     try {
       const status = await this.fetchStatus();
       if (status && !status.completed && status.step < STEPS.length) {
-        if (this.userInteracted) return; // user clicked while this was loading
-        this.render(status);
+        if (this.userInteracted) return;
+        await afterOnboardingDialog('daily-login-modal', () => {
+          if (!this.userInteracted) this.render(status);
+        });
       }
     } catch {
       /* silent — onboarding is best-effort */
@@ -86,7 +91,7 @@ export class TutorialOverlay {
         showToast({ icon: '🎓', title: 'Tutorial complete!', subtitle: 'You are a full Haven citizen' });
         return;
       }
-      this.render(status);
+      await afterOnboardingDialog('daily-login-modal', () => this.render(status));
     } catch {
       showToast({ icon: '⚠️', title: 'Tutorial', subtitle: 'Could not load progress' });
     }
@@ -155,7 +160,7 @@ export class TutorialOverlay {
           this.dismiss();
         } else {
           this.dismiss();
-          TutorialOverlay.open().catch(console.error);
+          TutorialOverlay.open().catch(debugLog.error);
         }
       } catch {
         showToast({ icon: '⚠️', title: 'Tutorial', subtitle: 'Network error' });

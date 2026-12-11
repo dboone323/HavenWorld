@@ -1,9 +1,12 @@
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma';
 import { roomManager } from './RoomManager';
 import { getIO } from '../sockets';
 import { SOCKET_EVENTS, TradeOfferItem, TradeStateData } from '@havenworld/shared';
 import { QuestService } from './QuestService';
 import { AchievementService } from './AchievementService';
+import { getErrorMessage } from '../errors';
+import { logger } from '../monitoring/logger';
 
 interface ActiveTradeSession {
   id: string;
@@ -446,8 +449,8 @@ export class TradeManager {
           data: {
             initiatorId,
             receiverId,
-            initiatorItems: initiatorItems as any,
-            receiverItems: receiverItems as any,
+            initiatorItems: initiatorItems as unknown as Prisma.InputJsonValue,
+            receiverItems: receiverItems as unknown as Prisma.InputJsonValue,
             initiatorCoins,
             receiverCoins,
             status: 'COMPLETED',
@@ -475,9 +478,9 @@ export class TradeManager {
       await QuestService.incrementProgress(receiverId, 'P2P_TRADE', 1);
       await AchievementService.checkAndAward(initiatorId, 'P2P_TRADE');
       await AchievementService.checkAndAward(receiverId, 'P2P_TRADE');
-    } catch (err: any) {
-      console.error('[TradeManager] Swap failed:', err);
-      this.cancelTrade(initiatorId, err?.message || 'Trade swap failed');
+    } catch (err: unknown) {
+      logger.error('[TradeManager] Swap failed:', err);
+      this.cancelTrade(initiatorId, getErrorMessage(err, 'Trade swap failed'));
     }
   }
 

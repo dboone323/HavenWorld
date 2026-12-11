@@ -283,6 +283,7 @@ const avatarDataSchema = z.object({
   topColor: z.string().max(64).optional(),
   bottomColor: z.string().max(64).optional(),
   hairStyle: z.string().max(64).optional(),
+  hair: z.string().max(64).optional(),
   eyeStyle: z.string().max(64).optional(),
   eyes: z.string().max(64).optional(),
   gender: z.string().max(32).optional(),
@@ -327,7 +328,7 @@ router.put('/me/avatar', requireAuth, async (req: AuthRequest, res) => {
   }
 
   const effectiveSkin = d.skinTone || d.skinColor;
-  const effectiveHair = d.hairStyle || (d as any).hair;
+  const effectiveHair = d.hairStyle || d.hair;
   const effectiveEyes = d.eyeStyle || d.eyes;
   const bodyTypeStr = typeof d.bodyType === 'string' ? d.bodyType : undefined;
   const bodyTypeNum = typeof d.bodyType === 'number' ? d.bodyType : d.bodyTypeVal;

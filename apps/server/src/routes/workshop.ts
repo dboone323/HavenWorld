@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth, AuthRequest } from '../middleware/auth';
 import { CRAFTING_RECIPES } from '@havenworld/shared';
 import { prisma } from '../prisma';
+import { getErrorMessage } from '../errors';
 
 const router = Router();
 
@@ -31,8 +32,8 @@ router.get('/materials', requireAuth, async (req: AuthRequest, res) => {
       },
       queue,
     });
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message || 'Failed to load workshop data' });
+  } catch (err: unknown) {
+    return res.status(500).json({ error: getErrorMessage(err, 'Failed to load workshop data') });
   }
 });
 

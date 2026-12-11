@@ -1,5 +1,6 @@
 import { SERVER_URL } from '../config';
 import { authService } from './auth';
+import { debugLog } from '../utils/debugLog';
 
 export class BlockService {
   private static instance: BlockService | null = null;
@@ -9,7 +10,7 @@ export class BlockService {
   private constructor() {
     if (typeof window !== 'undefined') {
       window.addEventListener('auth:login', () => {
-        this.loadBlockedUsers().catch(console.error);
+        this.loadBlockedUsers().catch(debugLog.error);
       });
       window.addEventListener('auth:logout', () => {
         this._blockedUserIds.clear();

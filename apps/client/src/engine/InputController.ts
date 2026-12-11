@@ -202,7 +202,7 @@ export class InputController {
             const isLit = !lampTarget.metadata?.isLit;
             lampTarget.metadata = { ...(lampTarget.metadata || {}), isLit };
             if (lampTarget.material && 'emissiveColor' in lampTarget.material) {
-              (lampTarget.material as any).emissiveColor = isLit
+              (lampTarget.material as { emissiveColor: Color3 }).emissiveColor = isLit
                 ? Color3.FromHexString('#fffae0')
                 : Color3.Black();
             }

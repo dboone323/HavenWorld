@@ -2,12 +2,20 @@ import { prisma } from '../prisma';
 import { redisClient } from '../redis';
 import { getIO } from '../sockets';
 import { SOCKET_EVENTS } from '@havenworld/shared';
+import { logger } from '../monitoring/logger';
+
+export interface AchievementCheckData {
+  species?: string;
+  petType?: string;
+  streak?: number;
+  [key: string]: unknown;
+}
 
 export class AchievementService {
   /**
    * Checks and awards achievements based on triggered player actions
    */
-  static async checkAndAward(userId: string, action: string, data?: any) {
+  static async checkAndAward(userId: string, action: string, data?: AchievementCheckData) {
     try {
       const user = await prisma.user.findUnique({
         where: { id: userId },
@@ -116,8 +124,8 @@ export class AchievementService {
         }
 
         case 'STREAK_UPDATE':
-          if (data?.streak >= 7) await award('Streaker');
-          if (data?.streak >= 30) await award('Loyal Haven');
+          if (typeof data?.streak === 'number' && data.streak >= 7) await award('Streaker');
+          if (typeof data?.streak === 'number' && data.streak >= 30) await award('Loyal Haven');
           break;
 
         case 'GIFT_SENT': {
@@ -139,7 +147,7 @@ export class AchievementService {
           break;
       }
     } catch (err) {
-      console.error('[AchievementService] Error checking achievement:', err);
+      logger.error('[AchievementService] Error checking achievement:', err);
     }
   }
 
@@ -197,7 +205,7 @@ export class AchievementService {
       frameId: user.passportFrame?.frameId || 'default',
       featuredBadge: featuredBadge || milestone.badge,
       milestone,
-      avatar: (user.avatar as any) || undefined,
+      avatar: user.avatar || undefined,
       stamps: stampsList,
       fishCount: user._count.fishCatches,
       totalTips: user._count.tipsReceived,

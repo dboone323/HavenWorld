@@ -1,4 +1,5 @@
 import { prisma } from '../prisma';
+import { getErrorMessage } from '../errors';
 
 export interface LoftShopListing {
   id: string;
@@ -150,9 +151,9 @@ export class LoftShopService {
           buyerId,
         };
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       // Restore availability if buyer lacked funds (keep false if seller lacked stock)
-      if (err?.message === 'Insufficient HavenCoins to complete purchase') {
+      if (getErrorMessage(err, '') === 'Insufficient HavenCoins to complete purchase') {
         listing.available = true;
       }
       throw err;

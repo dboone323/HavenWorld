@@ -1,4 +1,5 @@
 import { createClient } from 'redis';
+import { logger } from './monitoring/logger';
 
 const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
 
@@ -8,21 +9,21 @@ export const redis = createClient({
 });
 export const redisClient = redis;
 
-redis.on('error', (err) => console.error('[Redis] Client error:', err));
-redis.on('connect', () => console.log('[Redis] Connected successfully'));
-redis.on('reconnecting', () => console.warn('[Redis] Reconnecting...'));
+redis.on('error', (err) => logger.error('[Redis] Client error:', err));
+redis.on('connect', () => logger.info('[Redis] Connected successfully'));
+redis.on('reconnecting', () => logger.warn('[Redis] Reconnecting...'));
 
 export const connectRedis = async (): Promise<void> => {
   if (!redis.isOpen) {
     await redis.connect();
-    console.log('[Redis] Ready');
+    logger.info('[Redis] Ready');
   }
 };
 
 export const disconnectRedis = async (): Promise<void> => {
   if (redis.isOpen) {
     await redis.quit();
-    console.log('[Redis] Disconnected');
+    logger.info('[Redis] Disconnected');
   }
 };
 

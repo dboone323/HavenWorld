@@ -33,6 +33,7 @@ import { SOCKET_EVENTS } from '@havenworld/shared';
 import { showToast } from './ui/ToastNotification';
 import { SERVER_URL } from './config';
 import { AvatarContextMenu } from './ui/AvatarContextMenu';
+import { debugLog } from './utils/debugLog';
 import { AccessibilityManager } from './ui/AccessibilityManager';
 import { StreamerModeManager } from './ui/StreamerModeManager';
 import './style.css';
@@ -83,7 +84,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Get Canvas and initialize Babylon Engine
   const canvas = document.getElementById('haven-canvas') as HTMLCanvasElement | null;
   if (!canvas) {
-    console.error('[HavenWorld] Canvas element #haven-canvas not found.');
+    debugLog.error('[HavenWorld] Canvas element #haven-canvas not found.');
     return;
   }
 
@@ -94,7 +95,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     // WebGL unsupported (or engine init failed): explain it instead of a
     // frozen canvas. HavenEngine throws a clear message for missing WebGL.
     const reason = err instanceof Error ? err.message : String(err);
-    console.error('[HavenWorld] Failed to initialize the 3D engine:', reason);
+    debugLog.error('[HavenWorld] Failed to initialize the 3D engine:', reason);
     showWebGLUnsupported(reason);
     return;
   }
@@ -130,11 +131,11 @@ window.addEventListener('DOMContentLoaded', async () => {
   const pizzaScene = new PizzaScene();
 
   document.getElementById('btn-shop')?.addEventListener('click', () => {
-    shopModal.open().catch(console.error);
+    shopModal.open().catch(debugLog.error);
   });
 
   document.getElementById('btn-passport')?.addEventListener('click', () => {
-    passportModal.open().catch(console.error);
+    passportModal.open().catch(debugLog.error);
   });
 
   document.getElementById('btn-pizza')?.addEventListener('click', () => {
@@ -142,19 +143,19 @@ window.addEventListener('DOMContentLoaded', async () => {
   });
 
   document.getElementById('btn-marketplace')?.addEventListener('click', () => {
-    MarketplacePanel.open().catch(console.error);
+    MarketplacePanel.open().catch(debugLog.error);
   });
 
   document.getElementById('btn-clubs')?.addEventListener('click', () => {
-    ClubPanel.open().catch(console.error);
+    ClubPanel.open().catch(debugLog.error);
   });
 
   document.getElementById('btn-leaderboard')?.addEventListener('click', () => {
-    LeaderboardPanel.open().catch(console.error);
+    LeaderboardPanel.open().catch(debugLog.error);
   });
 
   document.getElementById('btn-tutorial')?.addEventListener('click', () => {
-    TutorialOverlay.open().catch(console.error);
+    TutorialOverlay.open().catch(debugLog.error);
   });
 
   document.getElementById('btn-feedback')?.addEventListener('click', () => {
@@ -181,9 +182,9 @@ window.addEventListener('DOMContentLoaded', async () => {
   });
 
   // §3d — first-run onboarding nudge (once per session, dismissible)
-  window.setTimeout(() => { TutorialOverlay.maybeAutoOpen().catch(console.error); }, 4000);
+  window.setTimeout(() => { TutorialOverlay.maybeAutoOpen().catch(debugLog.error); }, 4000);
   window.addEventListener('auth:login', () => {
-    window.setTimeout(() => { TutorialOverlay.maybeAutoOpen().catch(console.error); }, 1500);
+    window.setTimeout(() => { TutorialOverlay.maybeAutoOpen().catch(debugLog.error); }, 1500);
   });
 
   // §3f — private loft rejected on join: offer the doorbell instead of a dead end
@@ -199,26 +200,26 @@ window.addEventListener('DOMContentLoaded', async () => {
   // ── In-game navigation buttons ──────────────────────────────────────────
   // Fast travel to Haven Park
   document.getElementById('btn-park')?.addEventListener('click', () => {
-    sm.switchTo('room', { roomId: 'room-park' }).catch(console.error);
+    sm.switchTo('room', { roomId: 'room-park' }).catch(debugLog.error);
   });
 
   // Return to personal loft
   document.getElementById('btn-my-loft')?.addEventListener('click', () => {
     const loftId = authService.user?.personalRoom?.id;
     if (loftId) {
-      sm.switchTo('room', { roomId: loftId }).catch(console.error);
+      sm.switchTo('room', { roomId: loftId }).catch(debugLog.error);
     }
   });
 
   // Open travel / lofts directory
   document.getElementById('btn-browse-lofts')?.addEventListener('click', () => {
-    sm.switchTo('lobby').catch(console.error);
+    sm.switchTo('lobby').catch(debugLog.error);
   });
 
   // Logout handler
   const handleLogout = () => {
     authService.logout();
-    sm.switchTo('login').catch(console.error);
+    sm.switchTo('login').catch(debugLog.error);
     customizer?.dispose();
     customizer = null;
   };
@@ -227,15 +228,15 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   // ── Sanctuary Dock & Quick Actions ────────────────────
   document.getElementById('btn-quick-shop-coins')?.addEventListener('click', () => {
-    shopModal.open().catch(console.error);
+    shopModal.open().catch(debugLog.error);
   });
 
   document.getElementById('btn-quick-shop-gems')?.addEventListener('click', () => {
-    shopModal.open().catch(console.error);
+    shopModal.open().catch(debugLog.error);
   });
 
   document.getElementById('btn-daily-gift')?.addEventListener('click', () => {
-    DailyLoginModal.tryShow(true).catch(console.error);
+    DailyLoginModal.tryShow(true).catch(debugLog.error);
   });
 
   document.getElementById('btn-toggle-chat')?.addEventListener('click', () => {

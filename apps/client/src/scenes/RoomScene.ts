@@ -12,8 +12,16 @@ import {
   ParticleSystem,
   DynamicTexture,
   Tags,
+  AbstractMesh,
 } from '@babylonjs/core';
-import { SOCKET_EVENTS, type PlayerState, type MoodId } from '@havenworld/shared';
+import {
+  SOCKET_EVENTS,
+  type AvatarData,
+  type MoodId,
+  type PetType,
+  type PlayerJoinPayload,
+  type PlayerState,
+} from '@havenworld/shared';
 import { HavenEngine } from '../engine/HavenEngine';
 import { SceneManager } from '../engine/SceneManager';
 import { RoomLoader } from '../world/RoomLoader';
@@ -60,6 +68,7 @@ import { StreamerModeManager } from '../ui/StreamerModeManager';
 import { setCoinBalance } from '../ui/currency';
 import { escapeHtml } from '../utils/escapeHtml';
 import { isChibiStandinsEnabled } from '../utils/chibiRemoteFlag';
+import { debugLog } from '../utils/debugLog';
 
 export async function createRoomScene(
   haven: HavenEngine,
@@ -184,7 +193,7 @@ export async function createRoomScene(
         throw new Error('GLB file returned 0 meshes (404 or empty)');
       }
     } catch (err) {
-      console.warn(
+      debugLog.warn(
         `[RoomScene] Room GLB load failed for "${roomId}" ` +
           `(tried ${assetUrl(`/assets/rooms/${glbId}.glb`)}): ` +
           `${err instanceof Error ? err.message : String(err)}. ` +
@@ -279,7 +288,7 @@ export async function createRoomScene(
 
   unsubs.push(
     socketService.on<{ roomId: string; floorTexture?: string; wallTexture?: string }>(
-      'room:surfaces_updated' as any,
+      SOCKET_EVENTS.ROOM_SURFACES_UPDATED,
       (data) => {
         if (data?.roomId === roomId) {
           applyRoomSurfaces(scene, data.floorTexture, data.wallTexture);
@@ -542,9 +551,9 @@ export async function createRoomScene(
     visitingBanner.querySelector('#btn-visiting-return')?.addEventListener('click', () => {
       const homeLoftId = authService.user?.personalRoom?.id;
       if (homeLoftId) {
-        SceneManager.getInstance().switchTo('room', { roomId: homeLoftId }).catch(console.error);
+        SceneManager.getInstance().switchTo('room', { roomId: homeLoftId }).catch(debugLog.error);
       } else {
-        SceneManager.getInstance().switchTo('lobby').catch(console.error);
+        SceneManager.getInstance().switchTo('lobby').catch(debugLog.error);
       }
     });
   }
@@ -726,7 +735,7 @@ export async function createRoomScene(
       const pets = await res.json() as Array<{
         id: string;
         name: string;
-        petType: string;
+        petType: PetType;
         happiness: number;
         hunger: number;
       }>;
@@ -735,23 +744,23 @@ export async function createRoomScene(
         if (avatarController.rootMesh) {
           const controller = new PetController(
             scene,
-            { id: pet.id, name: pet.name, petType: pet.petType as any, happiness: pet.happiness, hunger: pet.hunger },
+            { id: pet.id, name: pet.name, petType: pet.petType, happiness: pet.happiness, hunger: pet.hunger },
             avatarController.rootMesh,
           );
           localPets.set(pet.id, controller);
         }
       }
     } catch (err) {
-      console.warn('[RoomScene] Could not load pets on room entry:', err);
+      debugLog.warn('[RoomScene] Could not load pets on room entry:', err);
     }
   }
 
   // Spawn existing pets immediately on room join
-  spawnLocalPets().catch(console.warn);
+  spawnLocalPets().catch(debugLog.warn);
 
   // Listen for new adoption events to spawn pet live without a page reload
   unsubs.push(
-    socketService.on<{ id: string; petType: any; name: string; happiness: number; hunger: number }>(
+    socketService.on<{ id: string; petType: PetType; name: string; happiness: number; hunger: number }>(
       SOCKET_EVENTS.PET_ADOPTED,
       (pet) => {
         // Dispose previous pet with same id if any
@@ -799,7 +808,7 @@ export async function createRoomScene(
 
   // ── Interaction & Context Menu Pointer Observable ────────────────────────
   const pointerObserver = scene.onPointerObservable.add((pointerInfo) => {
-    const handleAvatarInteraction = (mesh: any, clientX: number, clientY: number) => {
+    const handleAvatarInteraction = (mesh: AbstractMesh | null | undefined, clientX: number, clientY: number) => {
       if (!mesh) return false;
       const meta = (mesh.metadata || mesh.parent?.metadata) as HavenMeshMetadata | undefined;
       if (meta?.isRemoteAvatar && meta?.userId && meta?.username) {
@@ -851,7 +860,7 @@ export async function createRoomScene(
       if (meshName.includes('fishing_dock') || meshName === 'fishing-dock') {
         fishingController.startFishing(roomId);
       } else if (meshName === 'door_portal' || meshName.includes('door_exit') || meshName.includes('loft_door') || meshName === 'loft-door') {
-        SceneManager.getInstance().switchTo('lobby').catch(console.error);
+        SceneManager.getInstance().switchTo('lobby').catch(debugLog.error);
         audioEngine.playDoorbell();
       } else if (meshName.includes('guestbook') || meshName === 'guestbook-mesh') {
         GuestbookPanel.show(roomId, { canDelete: isOwner });
@@ -871,7 +880,7 @@ export async function createRoomScene(
           players: [...remoteAvatars.values()].map((r) => ({ userId: r.userId, username: r.username })),
         });
       } else if (meshName === 'bulletin-board') {
-        BulletinModal.open().catch(console.error);
+        BulletinModal.open().catch(debugLog.error);
       } else if (meshName === 'jukebox-machine') {
         JukeboxModal.show(roomId);
       } else if (meshName.startsWith('npc-')) {
@@ -933,14 +942,14 @@ export async function createRoomScene(
     })
   );
   unsubs.push(
-    socketService.on<any>(
-      'player:join' as any,
+    socketService.on<PlayerJoinPayload>(
+      SOCKET_EVENTS.PLAYER_JOIN,
       (p) => {
         if (!p || p.userId === user.id) return;
         addOrUpdateRemoteAvatar({
           id: p.userId,
           username: p.username,
-          avatar: p.avatarData || {},
+          avatar: p.avatarData ? { ...p.avatarData } : {},
           x: p.position?.x ?? 0,
           y: p.position?.y ?? 0,
           z: p.position?.z ?? 0,
@@ -1085,7 +1094,7 @@ export async function createRoomScene(
   unsubs.push(socketService.on<{ roomId: string }>(SOCKET_EVENTS.ROOM_FURNITURE_UPDATED, onFurnitureUpdate));
 
   // Avatar customization updated in real-time
-  const onAvatarUpdate = (data: { userId: string; avatarData?: any }) => {
+  const onAvatarUpdate = (data: { userId: string; avatarData?: AvatarData }) => {
     if (!data) return;
     if (data.userId === user.id) {
       if (data.avatarData) {
@@ -1098,7 +1107,7 @@ export async function createRoomScene(
       }
     }
   };
-  unsubs.push(socketService.on<{ userId: string; avatarData?: any }>(SOCKET_EVENTS.AVATAR_UPDATE, onAvatarUpdate));
+  unsubs.push(socketService.on<{ userId: string; avatarData?: AvatarData }>(SOCKET_EVENTS.AVATAR_UPDATE, onAvatarUpdate));
 
   // Ambient mood changed
   unsubs.push(
@@ -1172,7 +1181,7 @@ export async function createRoomScene(
   // ── Mobile background resume & socket reconnect synchronization ───────────
   const resyncRoom = (): void => {
     if (socketService.connected) {
-      console.info(`[RoomScene] Resynchronizing room state for ${roomId}...`);
+      debugLog.info(`[RoomScene] Resynchronizing room state for ${roomId}...`);
       socketService.emit(SOCKET_EVENTS.AUTH_JOIN, { roomId });
       socketService.emit(SOCKET_EVENTS.WEATHER_GET);
     }
@@ -1396,7 +1405,7 @@ export async function createRoomScene(
   syncRoomHeaderUI();
   // Prototype-only dev hook: spawn two stand-in chibi remotes when flag is on.
   if (isChibiStandinsEnabled()) {
-    const standins: Array<{ id: string; username: string; avatarData: any; x: number; z: number; targetX: number }> = [
+    const standins: Array<{ id: string; username: string; avatarData: AvatarData; x: number; z: number; targetX: number }> = [
       // Chibi A walks +3 units in x along its hook path (open floor, mid-walk burst target).
       { id: 'standin-chibi-1', username: 'Chibi A', avatarData: { skinTone: '#F5CBA7', hairStyle: 'short', hairColor: '#4a3728', outfitHead: 'hat-cap', outfitLegs: 'pants-blue', bottomColor: '#2E8B57', outfitBody: 'shirt-red' }, x: 2, z: 1, targetX: 5 },
       // Chibi B holds position behind the back-right sofa so the sorting shot shows
@@ -1412,7 +1421,7 @@ export async function createRoomScene(
       speechBubbles.registerRemoteAvatar(s.id, () => remote.rootMesh ? remote.rootMesh.getAbsolutePosition() : null);
     }
     updateOccupantsCount();
-    (window as any).__havenChibiStandinsSpawned = true;
+    window.__havenChibiStandinsSpawned = true;
   }
   window.__havenRoomReady = true;
   return scene;

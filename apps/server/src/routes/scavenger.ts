@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, AuthRequest } from '../middleware/auth';
 import { ScavengerHuntService } from '../services/ScavengerHuntService';
+import { getErrorMessage } from '../errors';
 
 const router = Router();
 
@@ -44,8 +45,8 @@ router.post('/clues/solve', requireAuth, async (req: AuthRequest, res) => {
       parsed.data.solutionToken
     );
     return res.json(result);
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message || 'Failed to solve scavenger clue' });
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err, 'Failed to solve scavenger clue') });
   }
 });
 
@@ -78,8 +79,8 @@ router.post('/claim', requireAuth, async (req: AuthRequest, res) => {
       playerY
     );
     return res.json(result);
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message || 'Failed to claim scavenger ticket' });
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err, 'Failed to claim scavenger ticket') });
   }
 });
 

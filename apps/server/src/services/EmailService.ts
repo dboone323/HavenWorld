@@ -1,5 +1,7 @@
 import { Resend } from 'resend';
 import { AnalyticsService } from './AnalyticsService';
+import { getErrorMessage } from '../errors';
+import { logger } from '../monitoring/logger';
 
 export interface EmailResult {
   sent: boolean;
@@ -61,10 +63,10 @@ export class EmailService {
         },
       });
 
-      return { sent: true, id: (response as any)?.data?.id ?? 'sent' };
-    } catch (err: any) {
-      console.error(`[EmailService] Failed to send ${payload.category} email:`, err?.message ?? err);
-      return { sent: false, reason: err?.message || 'UNKNOWN_ERROR' };
+      return { sent: true, id: response?.data?.id ?? 'sent' };
+    } catch (err: unknown) {
+      logger.error(`[EmailService] Failed to send ${payload.category} email:`, err);
+      return { sent: false, reason: getErrorMessage(err, 'UNKNOWN_ERROR') };
     }
   }
 

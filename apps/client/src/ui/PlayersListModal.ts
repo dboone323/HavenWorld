@@ -6,6 +6,7 @@ import { showToast } from './ToastNotification';
 import { SceneManager } from '../engine/SceneManager';
 import { escapeHtml } from '../utils/escapeHtml';
 import { ReportModal } from './ReportModal';
+import { debugLog } from '../utils/debugLog';
 
 export interface RoomOccupant {
   id: string;
@@ -170,7 +171,7 @@ export class PlayersListModal {
               roomId: room.id,
               isVisiting: true,
               visitedHostName: player.username,
-            }).catch(console.error);
+            }).catch(debugLog.error);
           } catch {
             showToast({ icon: '⚠️', title: 'Visit Error', subtitle: 'Failed to visit player room' });
           }

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, AuthRequest } from '../middleware/auth';
 import { TransitService } from '../services/TransitService';
+import { getErrorMessage } from '../errors';
 
 const router = Router();
 
@@ -29,8 +30,8 @@ router.post('/tickets/purchase', requireAuth, async (req: AuthRequest, res) => {
   try {
     const result = await TransitService.purchaseTicket(req.user!.userId);
     return res.json(result);
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message || 'Ticket purchase failed' });
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err, 'Ticket purchase failed') });
   }
 });
 
@@ -54,8 +55,8 @@ router.post('/board', requireAuth, (req: AuthRequest, res) => {
       requireTicket: parsed.data.requireTicket,
     });
     return res.json(result);
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message || 'Failed to board tram' });
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err, 'Failed to board tram') });
   }
 });
 

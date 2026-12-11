@@ -7,6 +7,7 @@ import { SERVER_URL } from '../config';
 import { showToast } from './ToastNotification';
 import { SceneManager } from '../engine/SceneManager';
 import { ReportModal } from './ReportModal';
+import { debugLog } from '../utils/debugLog';
 
 interface ContextMenuOptions {
   x: number;
@@ -146,7 +147,7 @@ export class AvatarContextMenu {
             roomId: room.id,
             isVisiting: true,
             visitedHostName: options.targetUsername,
-          }).catch(console.error);
+          }).catch(debugLog.error);
         } catch {
           showToast({ icon: '⚠️', title: 'Visit Error', subtitle: 'Failed to visit player room' });
         }

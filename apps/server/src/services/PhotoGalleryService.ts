@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma';
 import { redisClient } from '../redis';
 import { moderateMessage } from './ModerationService';
@@ -164,7 +165,8 @@ export class PhotoGalleryService {
     const take = Math.min(50, Math.max(1, pageSize));
     const skip = Math.max(0, (page - 1) * take);
 
-    const orderBy: any = sort === 'popular' ? [{ likes: 'desc' }, { createdAt: 'desc' }] : [{ createdAt: 'desc' }];
+    const orderBy: Prisma.GalleryPhotoOrderByWithRelationInput[] =
+      sort === 'popular' ? [{ likes: 'desc' }, { createdAt: 'desc' }] : [{ createdAt: 'desc' }];
 
     const [photos, total] = await Promise.all([
       prisma.galleryPhoto.findMany({
@@ -180,7 +182,7 @@ export class PhotoGalleryService {
     ]);
 
     const formatted = await Promise.all(
-      photos.map(async (p: any) => {
+      photos.map(async (p) => {
         const views = await this.getViewCount(p.id);
         return {
           id: p.id,

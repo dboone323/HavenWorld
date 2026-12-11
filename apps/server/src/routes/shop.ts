@@ -3,6 +3,7 @@ import { requireAuth, AuthRequest } from '../middleware/auth';
 import { ShopService } from '../services/ShopService';
 import { AnalyticsService } from '../services/AnalyticsService';
 import { z } from 'zod';
+import { getErrorMessage } from '../errors';
 
 const router = Router();
 
@@ -36,8 +37,8 @@ router.post('/buy', requireAuth, async (req: AuthRequest, res) => {
       },
     });
     return res.json(result);
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message || 'Purchase failed' });
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err, 'Purchase failed') });
   }
 });
 
@@ -46,8 +47,8 @@ router.post('/claim-daily', requireAuth, async (req: AuthRequest, res) => {
   try {
     const result = await ShopService.claimDailyLogin(req.user!.userId);
     return res.json(result);
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message || 'Failed to claim daily reward' });
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err, 'Failed to claim daily reward') });
   }
 });
 
@@ -70,8 +71,8 @@ router.post('/gift', requireAuth, async (req: AuthRequest, res) => {
       parsed.data.message
     );
     return res.json(result);
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message || 'Gifting failed' });
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err, 'Gifting failed') });
   }
 });
 

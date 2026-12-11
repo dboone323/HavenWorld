@@ -7,6 +7,7 @@ import { LoftRatingService } from '../services/LoftRatingService';
 import { inventoryService } from '../services/InventoryService';
 import { getIO } from '../sockets';
 import { SOCKET_EVENTS } from '@havenworld/shared';
+import { getErrorMessage } from '../errors';
 
 const router = Router();
 
@@ -464,23 +465,24 @@ router.post('/:id/furniture', requireAuth, async (req: AuthRequest, res) => {
     });
 
     return res.status(201).json(placed);
-  } catch (err: any) {
-    if (err?.message === 'ROOM_NOT_FOUND') {
+  } catch (err: unknown) {
+    const message = getErrorMessage(err, 'Failed to place furniture');
+    if (message === 'ROOM_NOT_FOUND') {
       return res.status(404).json({ error: 'Room not found.' });
     }
-    if (err?.message === 'NOT_ROOM_DECORATOR') {
+    if (message === 'NOT_ROOM_DECORATOR') {
       return res.status(403).json({
         error: 'You do not have decorator permissions in this room.',
         code: 'NOT_ROOM_DECORATOR',
       });
     }
-    if (err?.message === 'ITEM_NOT_OWNED') {
+    if (message === 'ITEM_NOT_OWNED') {
       return res.status(403).json({
         error: 'You do not own this item in sufficient quantity.',
         code: 'ITEM_NOT_OWNED',
       });
     }
-    return res.status(500).json({ error: err?.message || 'Failed to place furniture' });
+    return res.status(500).json({ error: message });
   }
 });
 
@@ -498,17 +500,18 @@ router.delete('/:id/furniture/:furnitureId', requireAuth, async (req: AuthReques
 
     roomManager.removeFurniture(roomId, furnitureId);
     return res.json({ message: 'Furniture removed.', item: removed });
-  } catch (err: any) {
-    if (err?.message === 'FURNITURE_NOT_FOUND') {
+  } catch (err: unknown) {
+    const message = getErrorMessage(err, 'Failed to remove furniture');
+    if (message === 'FURNITURE_NOT_FOUND') {
       return res.status(404).json({ error: 'Furniture item not found.' });
     }
-    if (err?.message === 'NOT_ROOM_DECORATOR') {
+    if (message === 'NOT_ROOM_DECORATOR') {
       return res.status(403).json({
         error: 'You do not have decorator permissions in this room.',
         code: 'NOT_ROOM_DECORATOR',
       });
     }
-    return res.status(500).json({ error: err?.message || 'Failed to remove furniture' });
+    return res.status(500).json({ error: message });
   }
 });
 
@@ -652,8 +655,8 @@ router.post('/:id/decorators', requireAuth, async (req: AuthRequest, res) => {
   try {
     const decorator = await PrivacyManager.grantDecorator(req.user!.userId, roomId, targetUserId);
     return res.status(201).json(decorator);
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message });
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err) });
   }
 });
 
@@ -665,8 +668,8 @@ router.delete('/:id/decorators/:targetUserId', requireAuth, async (req: AuthRequ
   try {
     await PrivacyManager.revokeDecorator(req.user!.userId, roomId, targetUserId);
     return res.json({ success: true });
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message });
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err) });
   }
 });
 

@@ -4,6 +4,7 @@ import type { FurniturePlacementData } from '@havenworld/shared';
 import { SERVER_URL, assetUrl } from '../config';
 import { authService } from '../services/auth';
 import { showToast } from '../ui/ToastNotification';
+import { debugLog } from '../utils/debugLog';
 
 export interface PlacedFurniture {
   id: string;
@@ -55,18 +56,18 @@ export class FurnitureManager {
           credentials: 'include',
         });
         if (!res.ok) {
-          console.warn(`[FurnitureManager] Furniture for room ${roomId} returned ${res.status}`);
+          debugLog.warn(`[FurnitureManager] Furniture for room ${roomId} returned ${res.status}`);
           return;
         }
         const items = await res.json();
         if (Array.isArray(items)) {
           this.clear();
           await Promise.all(items.map((item: FurniturePlacementData) => this.placeItem(item)));
-          console.log(`[FurnitureManager] Loaded ${items.length} furniture items.`);
+          debugLog.log(`[FurnitureManager] Loaded ${items.length} furniture items.`);
         }
       } catch (err) {
         if (typeof process === 'undefined' || process.env.NODE_ENV !== 'test') {
-          console.error('[FurnitureManager] Error loading furniture:', err);
+          debugLog.error('[FurnitureManager] Error loading furniture:', err);
         }
       } finally {
         this._currentLoadPromise = null;
@@ -78,8 +79,8 @@ export class FurnitureManager {
   private instantiateTemplate(template: BABYLON.AbstractMesh, id: string, itemId: string): BABYLON.AbstractMesh {
     const instanceName = `${itemId}_${id}`;
     let instance: BABYLON.AbstractMesh;
-    if (typeof (template as any).instantiateHierarchy === 'function') {
-      instance = (template as any).instantiateHierarchy(null, undefined, (source: BABYLON.TransformNode, clone: BABYLON.TransformNode) => {
+    if (typeof template.instantiateHierarchy === 'function') {
+      instance = template.instantiateHierarchy(null, undefined, (source: BABYLON.TransformNode, clone: BABYLON.TransformNode) => {
         clone.name = `${source.name}_${id}`;
         clone.setEnabled(true);
         if (clone instanceof BABYLON.AbstractMesh) {
@@ -137,7 +138,7 @@ export class FurnitureManager {
           // Procedural fallback when the GLB model is not packaged. Say so
           // out loud: a silent box used to be indistinguishable from a real
           // item, which hid missing-asset bugs from players and from us.
-          console.warn(
+          debugLog.warn(
             `[FurnitureManager] GLB load failed for "${data.itemId}" ` +
               `(tried ${assetPath}): ` +
               `${err instanceof Error ? err.message : String(err)}. ` +
@@ -187,7 +188,7 @@ export class FurnitureManager {
       return placedItem;
     } catch (err) {
       this.pendingPlacements.delete(data.id);
-      console.error(`[FurnitureManager] Failed to place furniture item ${data.itemId}:`, err);
+      debugLog.error(`[FurnitureManager] Failed to place furniture item ${data.itemId}:`, err);
       return null;
     }
   }

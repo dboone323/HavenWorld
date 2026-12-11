@@ -7,6 +7,7 @@ import { SOCKET_EVENTS } from '@havenworld/shared';
 import { QuestService } from './QuestService';
 import { AchievementService } from './AchievementService';
 import { inventoryService } from './InventoryService';
+import { logger } from '../monitoring/logger';
 
 interface ActiveFishingSession {
   userId: string;
@@ -296,7 +297,7 @@ export class FishingService {
         weight: session.weightLbs,
       });
     } catch (err) {
-      console.error('[FishingService] Error recording catch:', err);
+      logger.error('[FishingService] Error recording catch:', err);
     }
   }
 
@@ -367,9 +368,9 @@ export class FishingService {
           weekOf: { lt: startOfWeek },
         },
       });
-      console.log('[FishingService] Weekly leaderboard reset successfully');
+      logger.info('[FishingService] Weekly leaderboard reset successfully');
     } catch (err) {
-      console.error('[FishingService] Error resetting weekly leaderboard:', err);
+      logger.error('[FishingService] Error resetting weekly leaderboard:', err);
     }
   }
 }

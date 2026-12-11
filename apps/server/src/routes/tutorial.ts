@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, AuthRequest } from '../middleware/auth';
 import { TutorialService } from '../services/TutorialService';
+import { getErrorMessage } from '../errors';
 
 const router = Router();
 
@@ -10,8 +11,8 @@ router.get('/status', requireAuth, async (req: AuthRequest, res) => {
   try {
     const status = await TutorialService.getTutorialStatus(userId);
     return res.json(status);
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message || 'Failed to get tutorial status' });
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err, 'Failed to get tutorial status') });
   }
 });
 
@@ -27,8 +28,8 @@ router.post('/step', requireAuth, async (req: AuthRequest, res) => {
   try {
     const result = await TutorialService.advanceStep(userId, step);
     return res.json(result);
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message || 'Failed to advance tutorial step' });
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err, 'Failed to advance tutorial step') });
   }
 });
 

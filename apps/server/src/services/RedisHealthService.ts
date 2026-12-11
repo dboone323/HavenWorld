@@ -1,4 +1,5 @@
 import { redis } from '../redis';
+import { logger } from '../monitoring/logger';
 
 export interface RedisHealthReport {
   isReady: boolean;
@@ -65,7 +66,7 @@ export class RedisHealthService {
       }
       return stale.length;
     } catch (err) {
-      console.error('[RedisHealthService] Stale session pruning failed:', err);
+      logger.error('[RedisHealthService] Stale session pruning failed:', err);
       return 0;
     }
   }

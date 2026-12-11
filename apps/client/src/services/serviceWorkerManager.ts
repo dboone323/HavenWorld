@@ -1,3 +1,5 @@
+import { debugLog } from '../utils/debugLog';
+
 export interface ServiceWorkerState {
   isSupported: boolean;
   isRegistered: boolean;
@@ -52,7 +54,7 @@ export class ServiceWorkerManager {
 
       return reg;
     } catch (err) {
-      console.warn('[ServiceWorkerManager] Registration failed:', err);
+      debugLog.warn('[ServiceWorkerManager] Registration failed:', err);
       return null;
     }
   }
@@ -87,7 +89,7 @@ export class ServiceWorkerManager {
       try {
         listener(isOnline);
       } catch (err) {
-        console.error('[ServiceWorkerManager] Listener error:', err);
+        debugLog.error('[ServiceWorkerManager] Listener error:', err);
       }
     }
   }

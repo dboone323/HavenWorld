@@ -10,6 +10,7 @@ export const SOCKET_EVENTS = {
   ROOM_PLAYER_LEFT:   'room:player_left',
 
   // Player Movement
+  PLAYER_JOIN:         'player:join',
   PLAYER_MOVE:         'player:move',
   PLAYER_SIT:          'player:sit',
   PLAYER_POSITION:     'player:position',
@@ -39,6 +40,7 @@ export const SOCKET_EVENTS = {
 
   // Furniture (Part 5B)
   ROOM_FURNITURE_UPDATED: 'room:furniture_updated',
+  ROOM_SURFACES_UPDATED:  'room:surfaces_updated',
   FURNITURE_PLACE:        'furniture:place',
   FURNITURE_REMOVE:       'furniture:remove',
   ROOM_EXPANDED:          'room:expanded',
@@ -221,6 +223,10 @@ export const SOCKET_EVENTS = {
   // Emote progression (server-authoritative unlock list)
   EMOTE_LIST:  'emote:list',
   EMOTE_STATE: 'emote:state',
+
+  // Collaborative Whiteboard
+  WHITEBOARD_STROKE: 'whiteboard:stroke',
+  WHITEBOARD_CLEAR:  'whiteboard:clear',
 } as const;
 
 export type SocketEventType = typeof SOCKET_EVENTS[keyof typeof SOCKET_EVENTS];
