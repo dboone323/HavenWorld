@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../prisma';
+import { getErrorMessage } from '../errors';
 
 const router = Router();
 
@@ -41,8 +42,8 @@ router.post('/verify-email', async (req: Request, res: Response) => {
     });
 
     return res.json({ success: true, user: { id: user.id, email: user.email, emailVerified: user.emailVerified } });
-  } catch (err: any) {
-    return res.status(404).json({ error: 'User not found or update failed', details: err.message });
+  } catch (err: unknown) {
+    return res.status(404).json({ error: 'User not found or update failed', details: getErrorMessage(err) });
   }
 });
 
@@ -64,8 +65,8 @@ router.post('/reset', async (_req: Request, res: Response) => {
     });
 
     return res.json({ success: true, message: 'Test database reset complete' });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'Failed to reset test database', details: err.message });
+  } catch (err: unknown) {
+    return res.status(500).json({ error: 'Failed to reset test database', details: getErrorMessage(err) });
   }
 });
 
@@ -98,8 +99,8 @@ router.post('/cleanup', async (req: Request, res: Response) => {
     }
 
     return res.json({ success: true });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'Cleanup failed', details: err.message });
+  } catch (err: unknown) {
+    return res.status(500).json({ error: 'Cleanup failed', details: getErrorMessage(err) });
   }
 });
 
@@ -130,8 +131,8 @@ router.get('/inventory/:username', async (req: Request, res: Response) => {
       gems: user.havenGems,
       inventory: items,
     });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'Failed to fetch user inventory', details: err.message });
+  } catch (err: unknown) {
+    return res.status(500).json({ error: 'Failed to fetch user inventory', details: getErrorMessage(err) });
   }
 });
 

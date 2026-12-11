@@ -498,6 +498,17 @@ class RoomManager {
     return idx !== -1 ? idx + 1 : null;
   }
 
+  getPlayerRoomId(userId: string): string | null {
+    for (const [roomId, room] of this.rooms.entries()) {
+      for (const player of room.players.values()) {
+        if (player.id === userId) {
+          return roomId;
+        }
+      }
+    }
+    return null;
+  }
+
   listRoomShards(baseRoomId: string, maxShards = 5) {
     const limits = this.getRoomCapacityLimits(baseRoomId);
     const list = [];

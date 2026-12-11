@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma';
 import {
   CRAFTING_RECIPES,
@@ -9,6 +10,7 @@ import { SOCKET_EVENTS } from '@havenworld/shared';
 import { QuestService } from './QuestService';
 import { AchievementService } from './AchievementService';
 import { AnalyticsService } from './AnalyticsService';
+import { logger } from '../monitoring/logger';
 
 export class WorkshopService {
   /**
@@ -136,7 +138,7 @@ export class WorkshopService {
       }
 
       // Deduct materials
-      const updateData: any = {};
+      const updateData: Prisma.MaterialInventoryUpdateInput = {};
       for (const req of recipe.materials) {
         if (req.type === 'scrap_metal') updateData.scrapMetal = { decrement: req.qty };
         if (req.type === 'timber') updateData.timber = { decrement: req.qty };
@@ -268,7 +270,7 @@ export class WorkshopService {
       data: { notifiedAt: now },
     });
 
-    console.log(`[Workshop] Announced ${due.length} completed craft(s)`);
+    logger.info(`[Workshop] Announced ${due.length} completed craft(s)`);
     return due.length;
   }
 }

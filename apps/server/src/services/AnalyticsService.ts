@@ -1,4 +1,6 @@
 import { prisma } from '../prisma';
+import { getErrorCode } from '../errors';
+import { logger } from '../monitoring/logger';
 
 export interface TrackEventArgs {
   userId?: string | null;
@@ -58,8 +60,8 @@ export class AnalyticsService {
           payload: args.payload ? (args.payload as object) : undefined,
         },
       });
-    } catch (err: any) {
-      if (args.userId && err?.code === 'P2003') {
+    } catch (err: unknown) {
+      if (args.userId && getErrorCode(err) === 'P2003') {
         try {
           await prisma.gameEvent.create({
             data: {
@@ -76,7 +78,7 @@ export class AnalyticsService {
         }
       }
       if (process.env.NODE_ENV !== 'test') {
-        console.warn(`[Analytics] Failed to record ${event}:`, err);
+        logger.warn(`[Analytics] Failed to record ${event}:`, { error: String(err) });
       }
     }
   }

@@ -60,7 +60,7 @@ export class PushService {
    */
   static async sendNotification(userId: string, payload: PushNotificationPayload): Promise<{ deliveredCount: number }> {
     const subs = this.getSubscriptions(userId);
-    const prepared = this.prepareNotification(payload);
+    this.prepareNotification(payload);
 
     // In local / test mode, we successfully format and process notifications for all subscriptions
     return {

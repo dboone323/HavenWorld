@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth, AuthRequest } from '../middleware/auth';
 import { CreateGalleryPhotoSchema } from '../validation/schemas';
 import { PhotoGalleryService, GalleryAlbumCategory } from '../services/PhotoGalleryService';
+import { getErrorMessage } from '../errors';
 
 const router = Router();
 
@@ -22,8 +23,8 @@ router.get('/', requireAuth, async (req: AuthRequest, res) => {
       pageSize,
     });
     return res.json(feed.photos);
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message || 'Failed to fetch gallery feed' });
+  } catch (err: unknown) {
+    return res.status(500).json({ error: getErrorMessage(err, 'Failed to fetch gallery feed') });
   }
 });
 
@@ -42,9 +43,10 @@ router.post('/', requireAuth, async (req: AuthRequest, res) => {
       category: req.body.category as GalleryAlbumCategory,
     });
     return res.status(201).json(photo);
-  } catch (err: any) {
-    const status = err.message.includes('limit reached') ? 429 : 400;
-    return res.status(status).json({ error: err.message || 'Failed to publish photo' });
+  } catch (err: unknown) {
+    const message = getErrorMessage(err, 'Failed to publish photo');
+    const status = message.includes('limit reached') ? 429 : 400;
+    return res.status(status).json({ error: message });
   }
 });
 
@@ -56,8 +58,8 @@ router.post('/:id/like', requireAuth, async (req: AuthRequest, res) => {
   try {
     const result = await PhotoGalleryService.toggleLike(photoId, userId);
     return res.json(result);
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message || 'Failed to update photo like' });
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err, 'Failed to update photo like') });
   }
 });
 
@@ -69,8 +71,8 @@ router.post('/:id/view', requireAuth, async (req: AuthRequest, res) => {
   try {
     const views = await PhotoGalleryService.recordView(photoId, userId);
     return res.json({ views });
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message || 'Failed to record photo view' });
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err, 'Failed to record photo view') });
   }
 });
 
@@ -79,8 +81,8 @@ router.get('/authors/:authorId/stats', requireAuth, async (req: AuthRequest, res
   try {
     const stats = await PhotoGalleryService.getAuthorStats(req.params.authorId as string);
     return res.json(stats);
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message || 'Failed to fetch author stats' });
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err, 'Failed to fetch author stats') });
   }
 });
 

@@ -7,15 +7,15 @@ import { redis } from '../redis';
 import { inventoryService } from '../services/InventoryService';
 import { AnalyticsService } from '../services/AnalyticsService';
 import { AchievementService } from '../services/AchievementService';
+import type { InviteCode } from '@prisma/client';
 import { EmailService } from '../services/EmailService';
-import { Resend } from 'resend';
 import { setCsrfCookie, generateCsrfToken } from '../middleware/csrf';
 import { generateAccessToken, generateRefreshToken } from '../auth/tokens';
 import { requireAuth, type AuthRequest } from '../middleware/auth';
 import { captureSecurityEvent } from '../monitoring/sentry';
+import { logger } from '../monitoring/logger';
 
 const router = Router();
-const resend = new Resend(process.env.RESEND_API_KEY || 're_placeholder');
 
 // Constant-time hash for invalid usernames to prevent timing attacks / user enumeration
 const DUMMY_HASH = '$2b$12$dummyhashfortimingnormalizationXXXXXXXXXXXXXXXXXXXXXX';
@@ -100,7 +100,7 @@ router.post('/register', async (req: Request, res: Response) => {
   const { username, email, password, inviteCode } = parsed.data;
 
   // 2. Check invite code (only when ALPHA_INVITE_ONLY=true)
-  let inviteRecord: any = null;
+  let inviteRecord: InviteCode | null = null;
   if (process.env.ALPHA_INVITE_ONLY === 'true') {
     if (!inviteCode) {
       return res.status(403).json({
@@ -157,7 +157,7 @@ router.post('/register', async (req: Request, res: Response) => {
   const emailDeliveryConfigured = Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
   const autoVerify = alphaInviteOnly || !emailDeliveryConfigured;
   if (autoVerify) {
-    console.warn(
+    logger.warn(
       alphaInviteOnly
         ? '[Auth] Alpha invite-only mode is active; new accounts are auto-verified.'
         : '[Auth] RESEND_API_KEY/EMAIL_FROM not set - email verification is disabled; new accounts are auto-verified.'

@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import { prisma } from '../prisma';
 import { AuthRequest } from './auth';
 import { captureSecurityEvent } from '../monitoring/sentry';
+import { logger } from '../monitoring/logger';
 
 export interface AdminAuthRequest extends AuthRequest {
   adminUser?: {
@@ -87,6 +88,6 @@ export async function logAdminAction(
       },
     });
   } catch (err) {
-    console.error('[AdminAuditLog] Failed to record admin audit event:', err);
+    logger.error('[AdminAuditLog] Failed to record admin audit event:', err);
   }
 }

@@ -2,6 +2,7 @@ import { prisma } from '../prisma';
 import { getFeaturedItems, CATALOG_ITEMS, getEpochRemainingMs } from '@havenworld/shared';
 import { getIO } from '../sockets';
 import { SOCKET_EVENTS } from '@havenworld/shared';
+import { logger } from '../monitoring/logger';
 
 export class ShopService {
   /**
@@ -313,7 +314,7 @@ export class ShopService {
         });
       }
     } catch (err) {
-      console.error('[ShopService] Error processing flash sales:', err);
+      logger.error('[ShopService] Error processing flash sales:', err);
     }
   }
 

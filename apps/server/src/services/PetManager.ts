@@ -4,6 +4,7 @@ import { getIO } from '../sockets';
 import { SOCKET_EVENTS, PetType, PetState } from '@havenworld/shared';
 import { QuestService } from './QuestService';
 import { AchievementService } from './AchievementService';
+import { logger } from '../monitoring/logger';
 
 interface ActivePetSession {
   id: string;
@@ -280,7 +281,7 @@ export class PetManager {
       `;
       return Number(count);
     } catch (err) {
-      console.error('[PetManager] Error decaying pet stats:', err);
+      logger.error('[PetManager] Error decaying pet stats:', err);
       return 0;
     }
   }

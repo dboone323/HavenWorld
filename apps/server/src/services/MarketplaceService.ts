@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma';
 import { redisClient } from '../redis';
 
@@ -290,7 +291,7 @@ export class MarketplaceService {
   static async getActiveListings(filter: MarketplaceFilter = {}) {
     const { itemId, minPrice, maxPrice, limit = 50, offset = 0 } = filter;
 
-    const where: any = { status: 'ACTIVE' };
+    const where: Prisma.MarketplaceListingWhereInput = { status: 'ACTIVE' };
     if (itemId) where.itemId = itemId;
     if (minPrice !== undefined || maxPrice !== undefined) {
       where.priceCoins = {};

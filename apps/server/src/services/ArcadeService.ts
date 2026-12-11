@@ -1,6 +1,8 @@
 import type { ArcadeSettlementOutbox, Prisma } from '@prisma/client';
 import { prisma } from '../prisma';
 import { AnalyticsService } from './AnalyticsService';
+import { getErrorMessage } from '../errors';
+import { logger } from '../monitoring/logger';
 
 /**
  * Connect-4 payout tuning (§6.3). Rewards are earned purely from skill —
@@ -438,8 +440,8 @@ export class ArcadeService {
         update: { winnerId: match.winnerId, isDraw: match.isDraw },
       });
       return true;
-    } catch (err: any) {
-      console.error(`[Arcade] Could not record owed payout for ${match.id}:`, err?.message ?? err);
+    } catch (err: unknown) {
+      logger.error(`[Arcade] Could not record owed payout for ${match.id}:`, err);
       return false;
     }
   }
@@ -457,8 +459,8 @@ export class ArcadeService {
         where: { settledAt: null },
         orderBy: { finishedAt: 'asc' },
       });
-    } catch (err: any) {
-      console.error('[Arcade] Could not load owed payouts:', err?.message ?? err);
+    } catch (err: unknown) {
+      logger.error('[Arcade] Could not load owed payouts:', err);
       return [];
     }
 
@@ -466,12 +468,12 @@ export class ArcadeService {
     for (const row of rows) {
       try {
         settled.push(await this.payOutboxEntry(this.intentFromRow(row)));
-      } catch (err: any) {
-        console.error(`[Arcade] Recovery could not settle ${row.matchId}:`, err?.message ?? err);
+      } catch (err: unknown) {
+        logger.error(`[Arcade] Recovery could not settle ${row.matchId}:`, err);
       }
     }
     if (settled.length > 0) {
-      console.log(`[Arcade] Recovered ${settled.length} unpaid arcade payout(s) on startup`);
+      logger.info(`[Arcade] Recovered ${settled.length} unpaid arcade payout(s) on startup`);
     }
     return settled;
   }
@@ -617,9 +619,10 @@ export class ArcadeService {
     for (const matchId of Array.from(this.pendingSettlements)) {
       try {
         settled.push(await this.settleMatch(matchId));
-      } catch (err: any) {
-        console.error(`[Arcade] Settlement retry failed for ${matchId}:`, err?.message ?? err);
-        await this.markSettlementAttemptFailed(matchId, String(err?.message ?? err));
+      } catch (err: unknown) {
+        const msg = getErrorMessage(err, String(err));
+        logger.error(`[Arcade] Settlement retry failed for ${matchId}:`, err);
+        await this.markSettlementAttemptFailed(matchId, msg);
       }
     }
     return settled;

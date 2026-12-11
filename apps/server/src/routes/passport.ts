@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, AuthRequest } from '../middleware/auth';
 import { AchievementService } from '../services/AchievementService';
+import { getErrorMessage } from '../errors';
 
 const router = Router();
 
@@ -28,8 +29,8 @@ router.put('/frame', requireAuth, async (req: AuthRequest, res) => {
   try {
     const updated = await AchievementService.setPassportFrame(userId, frameId);
     return res.json(updated);
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message || 'Failed to update passport frame' });
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err, 'Failed to update passport frame') });
   }
 });
 
@@ -45,8 +46,8 @@ router.put('/badge', requireAuth, async (req: AuthRequest, res) => {
   try {
     const updated = await AchievementService.setFeaturedBadge(userId, badge);
     return res.json(updated);
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message || 'Failed to update featured badge' });
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err, 'Failed to update featured badge') });
   }
 });
 

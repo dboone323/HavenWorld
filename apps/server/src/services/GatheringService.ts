@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma';
 import { redisClient } from '../redis';
 import { GATHERING_NODES } from '@havenworld/shared';
@@ -36,13 +37,13 @@ export class GatheringService {
 
     // Atomically award raw material to user's MaterialInventory
     const updatedInventory = await prisma.$transaction(async (tx) => {
-      const dataUpdate: any = {};
+      const dataUpdate: Prisma.MaterialInventoryUpdateInput = {};
       if (node.material === 'timber') dataUpdate.timber = { increment: node.yieldQuantity };
       if (node.material === 'scrap_metal') dataUpdate.scrapMetal = { increment: node.yieldQuantity };
       if (node.material === 'fabric') dataUpdate.fabric = { increment: node.yieldQuantity };
       if (node.material === 'crystal_shard') dataUpdate.crystalShard = { increment: node.yieldQuantity };
 
-      const createData: any = {
+      const createData: Prisma.MaterialInventoryUncheckedCreateInput = {
         userId,
         timber: node.material === 'timber' ? node.yieldQuantity : 0,
         scrapMetal: node.material === 'scrap_metal' ? node.yieldQuantity : 0,

@@ -64,7 +64,7 @@ export class SecretRoomService {
 
     const discoveredIds = new Set<string>();
     for (const ev of events) {
-      const payload = ev.payload as Record<string, any>;
+      const payload = ev.payload as { chamberId?: string } | null;
       if (payload?.chamberId) {
         discoveredIds.add(payload.chamberId);
       }

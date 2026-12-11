@@ -3,6 +3,7 @@ import { prisma } from '../prisma';
 import { redisClient } from '../redis';
 import { getIO } from '../sockets';
 import { roomManager } from './RoomManager';
+import { getErrorMessage } from '../errors';
 
 export interface ApmErrorRecord {
   context: string;
@@ -57,10 +58,10 @@ export class ServerApmClusterService {
   /**
    * Records an application exception into rolling memory ring buffer
    */
-  static recordError(context: string, err: any): void {
+  static recordError(context: string, err: unknown): void {
     const errorRecord: ApmErrorRecord = {
       context,
-      message: err?.message || String(err),
+      message: getErrorMessage(err, String(err)),
       timestamp: Date.now(),
     };
 

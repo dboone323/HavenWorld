@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, AuthRequest } from '../middleware/auth';
 import { MarketplaceService } from '../services/MarketplaceService';
+import { getErrorMessage } from '../errors';
 
 const router = Router();
 
@@ -27,8 +28,8 @@ router.get('/', requireAuth, async (req, res) => {
       offset,
     });
     return res.json(data);
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+  } catch (err: unknown) {
+    return res.status(500).json({ error: getErrorMessage(err) });
   }
 });
 
@@ -46,13 +47,14 @@ router.post('/', requireAuth, async (req: AuthRequest, res) => {
       parsed.data.priceCoins
     );
     return res.status(201).json(listing);
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const message = getErrorMessage(err, '');
     const isClientErr =
-      err.message.includes('NOT_OWNED') ||
-      err.message.includes('INVALID_PRICE') ||
-      err.message.includes('ITEM_NOT_TRADEABLE') ||
-      err.message.includes('ITEM_EQUIPPED');
-    return res.status(isClientErr ? 400 : 500).json({ error: err.message });
+      message.includes('NOT_OWNED') ||
+      message.includes('INVALID_PRICE') ||
+      message.includes('ITEM_NOT_TRADEABLE') ||
+      message.includes('ITEM_EQUIPPED');
+    return res.status(isClientErr ? 400 : 500).json({ error: message });
   }
 });
 
@@ -63,16 +65,17 @@ router.post('/:id/buy', requireAuth, async (req: AuthRequest, res) => {
   try {
     const result = await MarketplaceService.buyListing(req.user!.userId, listingId);
     return res.json(result);
-  } catch (err: any) {
-    if (err.message.includes('SNIPING_LOCK_ACTIVE')) {
-      return res.status(409).json({ error: err.message, code: 'SNIPING_LOCK_ACTIVE' });
+  } catch (err: unknown) {
+    const message = getErrorMessage(err, '');
+    if (message.includes('SNIPING_LOCK_ACTIVE')) {
+      return res.status(409).json({ error: message, code: 'SNIPING_LOCK_ACTIVE' });
     }
     const isClientErr =
-      err.message.includes('INSUFFICIENT_FUNDS') ||
-      err.message.includes('CANNOT_BUY_OWN') ||
-      err.message.includes('LISTING_UNAVAILABLE') ||
-      err.message.includes('LISTING_NOT_FOUND');
-    return res.status(isClientErr ? 400 : 500).json({ error: err.message });
+      message.includes('INSUFFICIENT_FUNDS') ||
+      message.includes('CANNOT_BUY_OWN') ||
+      message.includes('LISTING_UNAVAILABLE') ||
+      message.includes('LISTING_NOT_FOUND');
+    return res.status(isClientErr ? 400 : 500).json({ error: message });
   }
 });
 
@@ -83,12 +86,13 @@ router.delete('/:id', requireAuth, async (req: AuthRequest, res) => {
   try {
     const result = await MarketplaceService.cancelListing(req.user!.userId, listingId);
     return res.json(result);
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const message = getErrorMessage(err, '');
     const isClientErr =
-      err.message.includes('UNAUTHORIZED') ||
-      err.message.includes('INVALID_STATE') ||
-      err.message.includes('LISTING_NOT_FOUND');
-    return res.status(isClientErr ? 400 : 500).json({ error: err.message });
+      message.includes('UNAUTHORIZED') ||
+      message.includes('INVALID_STATE') ||
+      message.includes('LISTING_NOT_FOUND');
+    return res.status(isClientErr ? 400 : 500).json({ error: message });
   }
 });
 
