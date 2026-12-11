@@ -6,6 +6,8 @@
  * banner never nags. All failures are non-fatal: the game runs fine without PWA.
  */
 
+import { debugLog } from '../utils/debugLog';
+
 const DISMISS_KEY = 'havenworld:install-dismissed-at';
 const DISMISS_DAYS = 14;
 
@@ -71,7 +73,7 @@ export class InstallPrompt {
         });
       });
     } catch (err) {
-      console.warn('[PWA] Service worker registration failed:', err);
+      debugLog.warn('[PWA] Service worker registration failed:', err);
     }
   }
 
@@ -135,7 +137,7 @@ export class InstallPrompt {
       const { outcome } = await this.deferredPrompt.userChoice;
       if (outcome === 'dismissed') this.rememberDismissal();
     } catch (err) {
-      console.warn('[PWA] Install prompt failed:', err);
+      debugLog.warn('[PWA] Install prompt failed:', err);
     } finally {
       this.deferredPrompt = null;
       this.hideBanner();

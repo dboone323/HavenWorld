@@ -3,6 +3,7 @@ import { DraggablePanel } from './DraggablePanel';
 import { showToast } from './ToastNotification';
 import { SceneManager } from '../engine/SceneManager';
 import { escapeHtml } from '../utils/escapeHtml';
+import { debugLog } from '../utils/debugLog';
 
 /**
  * AccountSettingsPanel — account-scoped settings modal (user identity &
@@ -81,7 +82,7 @@ export class AccountSettingsPanel {
         await authService.deleteAccount(password);
         this.dismiss();
         showToast({ icon: '👋', title: 'Account Deleted', subtitle: 'Your account has been permanently removed.' });
-        SceneManager.getInstance().switchTo('login').catch(console.error);
+        SceneManager.getInstance().switchTo('login').catch(debugLog.error);
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : undefined;
         showToast({ icon: '⚠️', title: 'Deletion Failed', subtitle: message || 'Incorrect password or server error.' });

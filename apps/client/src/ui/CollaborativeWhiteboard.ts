@@ -1,3 +1,4 @@
+import { SOCKET_EVENTS } from '@havenworld/shared';
 import { DraggablePanel } from './DraggablePanel';
 import { socketService } from '../services/socket';
 import { authService } from '../services/auth';
@@ -173,7 +174,7 @@ export class CollaborativeWhiteboard {
       lastX = p.x;
       lastY = p.y;
       renderAll();
-      socketService.emit('whiteboard:stroke' as any, { roomId, stroke });
+      socketService.emit(SOCKET_EVENTS.WHITEBOARD_STROKE, { roomId, stroke });
     });
 
     const stopDraw = () => {
@@ -185,11 +186,11 @@ export class CollaborativeWhiteboard {
     panel.querySelector('#wb-clear-btn')?.addEventListener('click', () => {
       wb.clear();
       renderAll();
-      socketService.emit('whiteboard:clear' as any, { roomId });
+      socketService.emit(SOCKET_EVENTS.WHITEBOARD_CLEAR, { roomId });
     });
 
     const unsubStroke = socketService.on<{ roomId: string; stroke: WhiteboardStroke }>(
-      'whiteboard:stroke' as any,
+      SOCKET_EVENTS.WHITEBOARD_STROKE,
       (data) => {
         if (data?.roomId === roomId && data.stroke) {
           wb.strokes.push(data.stroke);
@@ -198,7 +199,7 @@ export class CollaborativeWhiteboard {
       }
     );
 
-    const unsubClear = socketService.on<{ roomId: string }>('whiteboard:clear' as any, (data) => {
+    const unsubClear = socketService.on<{ roomId: string }>(SOCKET_EVENTS.WHITEBOARD_CLEAR, (data) => {
       if (data?.roomId === roomId) {
         wb.clear();
         renderAll();

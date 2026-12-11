@@ -8,6 +8,7 @@ import { API_URL } from '../config';
 import { authService } from '../services/auth';
 import { showToast } from './ToastNotification';
 import { audioEngine } from '../audio/AudioEngine';
+import { debugLog } from '../utils/debugLog';
 
 type MaterialStock = {
   timber: number;
@@ -304,7 +305,7 @@ export class WorkshopPanel {
         }
       }
     } catch (err) {
-      console.error('[WorkshopPanel] Error loading workshop data:', err);
+      debugLog.error('[WorkshopPanel] Error loading workshop data:', err);
     }
   }
 

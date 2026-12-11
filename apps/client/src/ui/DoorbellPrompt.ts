@@ -2,6 +2,7 @@ import { socketService } from '../services/socket';
 import { SOCKET_EVENTS } from '@havenworld/shared';
 import { SceneManager } from '../engine/SceneManager';
 import { showToast } from './ToastNotification';
+import { debugLog } from '../utils/debugLog';
 
 interface DoorbellResult {
   admitted: boolean;
@@ -50,7 +51,7 @@ export class DoorbellPrompt {
 
     overlay.querySelector('[data-action="leave"]')?.addEventListener('click', () => {
       this.dismiss();
-      SceneManager.getInstance().switchTo('lobby').catch(console.error);
+      SceneManager.getInstance().switchTo('lobby').catch(debugLog.error);
     });
 
     overlay.querySelector('[data-action="ring"]')?.addEventListener('click', () => {
@@ -64,10 +65,10 @@ export class DoorbellPrompt {
         this.dismiss();
         if (result.admitted) {
           showToast({ icon: '🎉', title: 'Welcome in!', subtitle: result.message });
-          SceneManager.getInstance().switchTo('room', { roomId }).catch(console.error);
+          SceneManager.getInstance().switchTo('room', { roomId }).catch(debugLog.error);
         } else {
           showToast({ icon: '😴', title: 'No answer', subtitle: result.message });
-          SceneManager.getInstance().switchTo('lobby').catch(console.error);
+          SceneManager.getInstance().switchTo('lobby').catch(debugLog.error);
         }
       });
     });

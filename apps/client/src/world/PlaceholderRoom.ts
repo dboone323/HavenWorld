@@ -8,6 +8,7 @@ import {
   PointLight,
   AbstractMesh,
 } from '@babylonjs/core';
+import { debugLog } from '../utils/debugLog';
 
 /**
  * Creates a cozy Garden-styled isometric cutaway room.
@@ -241,6 +242,6 @@ export function createPlaceholderRoom(scene: Scene): AbstractMesh[] {
   roomLight.intensity = 0.45;
   roomLight.diffuse = new Color3(1.0, 0.96, 0.92); // Warm light
 
-  console.log('[PlaceholderRoom] Created Garden-styled isometric cutaway loft.');
+  debugLog.log('[PlaceholderRoom] Created Garden-styled isometric cutaway loft.');
   return meshes;
 }

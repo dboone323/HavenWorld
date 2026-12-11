@@ -323,11 +323,11 @@ export class GalleryPanel {
         const message = await this.readErrorMessage(res);
         showToast({ icon: '⚠️', title: 'Photo upload failed', subtitle: message });
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       showToast({
         icon: '⚠️',
         title: 'Photo upload failed',
-        subtitle: err?.message || 'Network error',
+        subtitle: err instanceof Error ? err.message : 'Network error',
       });
     }
   }

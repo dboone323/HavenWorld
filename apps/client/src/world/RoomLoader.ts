@@ -1,6 +1,7 @@
-import { Scene, AbstractMesh, SceneLoader, Tags } from '@babylonjs/core';
+import { Scene, AbstractMesh, SceneLoader, Tags, type ISceneLoaderProgressEvent } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
 import { assetUrl } from '../config';
+import { debugLog } from '../utils/debugLog';
 
 export interface RoomLoadResult {
   rootMesh: AbstractMesh;
@@ -73,17 +74,17 @@ export class RoomLoader {
    */
   public async load(
     roomId: string,
-    onProgress?: (event: ProgressEvent) => void
+    onProgress?: (event: ISceneLoaderProgressEvent) => void
   ): Promise<RoomLoadResult> {
     const url = assetUrl(`/assets/rooms/${roomId}.glb`);
-    console.log(`[RoomLoader] Loading room: ${url}`);
+    debugLog.log(`[RoomLoader] Loading room: ${url}`);
 
     const result = await SceneLoader.ImportMeshAsync(
       '',
       '',
       url,
       this._scene,
-      onProgress as any
+      onProgress
     );
 
     return this.processMeshes(result.meshes as AbstractMesh[]);

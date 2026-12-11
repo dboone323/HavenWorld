@@ -6,6 +6,7 @@ import { authService } from '../services/auth';
 import { SERVER_URL } from '../config';
 import { escapeHtml } from '../utils/escapeHtml';
 import { TutorialOverlay } from '../ui/TutorialOverlay';
+import { debugLog } from '../utils/debugLog';
 
 export async function createLobbyScene(haven: HavenEngine): Promise<Scene> {
   const scene = new Scene(haven.engine);
@@ -75,7 +76,7 @@ export async function createLobbyScene(haven: HavenEngine): Promise<Scene> {
       `;
       const enter = () => {
         document.getElementById('lobby-panel')?.classList.add('hidden');
-        SceneManager.getInstance().switchTo('room', { roomId: loft.roomId }).catch(console.error);
+        SceneManager.getInstance().switchTo('room', { roomId: loft.roomId }).catch(debugLog.error);
       };
       card.querySelector('.room-card__join')?.addEventListener('click', (e) => { e.stopPropagation(); enter(); });
       card.addEventListener('click', enter);
@@ -92,7 +93,7 @@ export async function createLobbyScene(haven: HavenEngine): Promise<Scene> {
       });
       if (res.ok) trendingLofts = await res.json();
     } catch (err) {
-      console.error('[LobbyScene] Error fetching trending lofts:', err);
+      debugLog.error('[LobbyScene] Error fetching trending lofts:', err);
     }
   }
 
@@ -127,7 +128,7 @@ export async function createLobbyScene(haven: HavenEngine): Promise<Scene> {
 
   function enterRoom(room: RoomData): void {
     document.getElementById('lobby-panel')?.classList.add('hidden');
-    SceneManager.getInstance().switchTo('room', { roomId: room.id }).catch(console.error);
+    SceneManager.getInstance().switchTo('room', { roomId: room.id }).catch(debugLog.error);
   }
 
   async function fetchData(): Promise<void> {
@@ -159,10 +160,10 @@ export async function createLobbyScene(haven: HavenEngine): Promise<Scene> {
 
       renderList();
     } catch (err) {
-      console.error('[LobbyScene] Error fetching rooms:', err);
+      debugLog.error('[LobbyScene] Error fetching rooms:', err);
       grid.innerHTML = `<p class="error-text">Failed to load directory. <button id="retry-rooms">Retry</button></p>`;
       document.getElementById('retry-rooms')?.addEventListener('click', () => {
-        fetchData().catch(console.error);
+        fetchData().catch(debugLog.error);
       });
     }
   }
@@ -195,19 +196,19 @@ export async function createLobbyScene(haven: HavenEngine): Promise<Scene> {
   };
 
   const onTabTrendingClick = () => {
-    onTabTrending().catch(console.error);
+    onTabTrending().catch(debugLog.error);
   };
 
   const onClose = () => {
     document.getElementById('lobby-panel')?.classList.add('hidden');
     const user = authService.user;
     const loftId = user?.personalRoom?.id || 'room-park';
-    SceneManager.getInstance().switchTo('room', { roomId: loftId }).catch(console.error);
+    SceneManager.getInstance().switchTo('room', { roomId: loftId }).catch(debugLog.error);
   };
 
   const onLogout = () => {
     authService.logout();
-    SceneManager.getInstance().switchTo('login').catch(console.error);
+    SceneManager.getInstance().switchTo('login').catch(debugLog.error);
   };
 
   tabPublic?.addEventListener('click', onTabPublic);
@@ -216,7 +217,7 @@ export async function createLobbyScene(haven: HavenEngine): Promise<Scene> {
   closeBtn?.addEventListener('click', onClose);
   logoutBtn?.addEventListener('click', onLogout);
 
-  fetchData().catch(console.error);
+  fetchData().catch(debugLog.error);
 
   scene.onDisposeObservable.add(() => {
     tabPublic?.removeEventListener('click', onTabPublic);

@@ -8,6 +8,7 @@ import { socketService } from '../services/socket';
 import { showToast } from './ToastNotification';
 import { SERVER_URL, assetUrl } from '../config';
 import { DraggablePanel } from './DraggablePanel';
+import { debugLog } from '../utils/debugLog';
 import './AvatarCustomizer.css';
 
 interface CatalogItem {
@@ -721,7 +722,7 @@ export class AvatarCustomizer {
       this.close();
       showToast({ icon: '👗', title: 'Look saved!', subtitle: 'Your new style is live.' });
     } catch (err) {
-      console.error('[AvatarCustomizer] Save failed:', err);
+      debugLog.error('[AvatarCustomizer] Save failed:', err);
       showToast({
         icon: '⚠️',
         title: 'Save failed',
@@ -739,8 +740,13 @@ export class AvatarCustomizer {
     if (token) headers['Authorization'] = `Bearer ${token}`;
     if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
 
-    const { id: _id, userId: _userId, createdAt: _createdAt, updatedAt: _updatedAt, ...rawClean } =
-      this.currentData as Record<string, unknown>;
+    const rawClean: Record<string, unknown> = {
+      ...(this.currentData as Record<string, unknown>),
+    };
+    delete rawClean.id;
+    delete rawClean.userId;
+    delete rawClean.createdAt;
+    delete rawClean.updatedAt;
 
     const cleanData: Record<string, unknown> = {
       ...rawClean,

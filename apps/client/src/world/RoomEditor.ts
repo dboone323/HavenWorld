@@ -6,6 +6,7 @@ import { authService } from '../services/auth';
 import { showToast } from '../ui/ToastNotification';
 import { applyRoomSurfaces, computeStackingHeight } from './SurfaceManager';
 import { audioEngine } from '../audio/AudioEngine';
+import { debugLog } from '../utils/debugLog';
 
 export interface FurniturePlacement {
   id: string; // UUID (temp for new items, DB id for existing)
@@ -87,7 +88,7 @@ export class RoomEditor {
     };
     window.addEventListener('keydown', this.keydownListener);
 
-    console.log('[RoomEditor] Edit mode ON');
+    debugLog.log('[RoomEditor] Edit mode ON');
   }
 
   exitEditMode(): void {
@@ -107,7 +108,7 @@ export class RoomEditor {
       this.keydownListener = null;
     }
 
-    console.log('[RoomEditor] Edit mode OFF');
+    debugLog.log('[RoomEditor] Edit mode OFF');
   }
 
   get inEditMode(): boolean {
@@ -1038,7 +1039,7 @@ export class RoomEditor {
         });
       } catch (err) {
         if (typeof process === 'undefined' || process.env.NODE_ENV !== 'test') {
-          console.error('[RoomEditor] Error loading inventory:', err);
+          debugLog.error('[RoomEditor] Error loading inventory:', err);
         }
         list.innerHTML = '<p style="color:#ef4444; font-size:9pt;">Error loading inventory</p>';
       }
@@ -1095,7 +1096,7 @@ export class RoomEditor {
   }
 
 finishDecorating(): void {
-    this.saveLayout().catch(console.error);
+    this.saveLayout().catch(debugLog.error);
   }
 
   // ─── Save / Cancel ────────────────────────────────────────────────────────
@@ -1207,9 +1208,9 @@ const ghostPlacement = this.ghostMesh && this.ghostItemId && this.ghostAssetUrl
         title: 'Room layout saved!',
         subtitle: 'Your furniture changes are live.',
       });
-      console.log('[RoomEditor] Layout saved successfully.');
+      debugLog.log('[RoomEditor] Layout saved successfully.');
     } catch (err) {
-      console.error('[RoomEditor] Save error:', err);
+      debugLog.error('[RoomEditor] Save error:', err);
       audioEngine.playError();
       showToast({
         icon: '❌',

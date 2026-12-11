@@ -655,6 +655,7 @@ export class AvatarController {
   }
 
   public crossFadeTo(name: string, loop = true): void {
+    void loop; // Signature retained for caller compatibility; animations blend weights while looping.
     this.currentAnimName = name;
     const incoming = this.animations.get(name);
     if (!incoming) {

@@ -2,11 +2,11 @@ import { Scene } from '@babylonjs/core';
 import { HavenEngine } from './HavenEngine';
 import { debugLog } from '../utils/debugLog';
 
-type SceneFactory<T = any> = (engine: HavenEngine, data?: T) => Promise<Scene>;
+type SceneFactory<T = unknown> = (engine: HavenEngine, data?: T) => Promise<Scene>;
 
 export class SceneManager {
   private static _instance: SceneManager | null = null;
-  private _registry: Map<string, SceneFactory> = new Map();
+  private _registry: Map<string, SceneFactory<unknown>> = new Map();
   private _currentSceneName: string | null = null;
   private _currentScene: Scene | null = null;
 
@@ -23,8 +23,8 @@ export class SceneManager {
    * Register a named scene factory function.
    * The factory receives the HavenEngine instance and returns a fully-initialized Scene.
    */
-  public register(name: string, factory: SceneFactory): void {
-    this._registry.set(name, factory);
+  public register<T = unknown>(name: string, factory: SceneFactory<T>): void {
+    this._registry.set(name, (haven, data) => factory(haven, data as T));
     debugLog.log(`[SceneManager] Registered scene: "${name}"`);
   }
 

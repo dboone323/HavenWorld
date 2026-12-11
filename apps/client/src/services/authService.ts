@@ -8,6 +8,13 @@ export class AuthError extends Error {
   }
 }
 
+export interface RegisterResponse {
+  accessToken?: string;
+  user?: AuthUser | null;
+  message?: string;
+  emailVerificationRequired?: boolean;
+}
+
 export interface AuthUser {
   id: string;
   username: string;
@@ -130,7 +137,7 @@ export class AuthService {
     password: string,
     inviteCode?: string,
     ageConfirmed: boolean = true
-  ): Promise<any> {
+  ): Promise<RegisterResponse> {
     const res = await fetch(`${this._apiUrl}/auth/register`, {
       method: 'POST',
       credentials: 'include',

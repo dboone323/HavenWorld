@@ -167,7 +167,7 @@ export class ArcadeModal {
     const nameFor = (id: string) =>
       id === opts.selfId ? opts.selfName : (opts.players.find((p) => p.userId === id)?.username ?? 'Opponent');
 
-    const grid = match.board.map((row, r) => `
+    const grid = match.board.map((row) => `
       <div style="display:flex;gap:4px;margin-bottom:4px">
         ${row.map((cell, c) => `
           <div data-col="${c}" style="

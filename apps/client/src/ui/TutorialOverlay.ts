@@ -1,3 +1,4 @@
+import { debugLog } from '../utils/debugLog';
 import { authService } from '../services/auth';
 import { SERVER_URL } from '../config';
 import { showToast } from './ToastNotification';
@@ -155,7 +156,7 @@ export class TutorialOverlay {
           this.dismiss();
         } else {
           this.dismiss();
-          TutorialOverlay.open().catch(console.error);
+          TutorialOverlay.open().catch(debugLog.error);
         }
       } catch {
         showToast({ icon: '⚠️', title: 'Tutorial', subtitle: 'Network error' });

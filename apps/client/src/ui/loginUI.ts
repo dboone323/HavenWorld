@@ -1,5 +1,6 @@
 import { authService } from '../services/auth';
 import { SceneManager } from '../engine/SceneManager';
+import { debugLog } from '../utils/debugLog';
 
 type FormMode = 'login' | 'register' | 'forgot' | 'reset';
 
@@ -261,9 +262,9 @@ export function mountLoginUI(): void {
 
     const loftId = user?.personalRoom?.id;
     if (loftId) {
-      SceneManager.getInstance().switchTo('room', { roomId: loftId }).catch(console.error);
+      SceneManager.getInstance().switchTo('room', { roomId: loftId }).catch(debugLog.error);
     } else {
-      SceneManager.getInstance().switchTo('lobby').catch(console.error);
+      SceneManager.getInstance().switchTo('lobby').catch(debugLog.error);
     }
   }
 }
