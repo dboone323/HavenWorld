@@ -2,6 +2,7 @@ import { API_URL } from '../config';
 import { authService } from '../services/auth';
 import { showToast } from './ToastNotification';
 import { adjustCoinBalance } from './currency';
+import { afterOnboardingDialog } from './OnboardingDialogs';
 
 interface DailyClaimResponse {
   alreadyClaimed: boolean;
@@ -49,7 +50,7 @@ export class DailyLoginModal {
     }
 
     DailyLoginModal.clearBadge();
-    DailyLoginModal.show(data.streak, data.coinsAwarded);
+    await DailyLoginModal.show(data.streak, data.coinsAwarded);
   }
 
   private static clearBadge(): void {
@@ -58,7 +59,13 @@ export class DailyLoginModal {
     document.getElementById('btn-daily-gift')?.classList.remove('dock-btn--badge');
   }
 
-  static show(streak: number, coinsAwarded: number): void {
+  static async show(streak: number, coinsAwarded: number): Promise<void> {
+    // The server already granted the coins, even if the presentation waits.
+    adjustCoinBalance(coinsAwarded);
+    await afterOnboardingDialog('tutorial-overlay', () => this.render(streak, coinsAwarded));
+  }
+
+  private static render(streak: number, coinsAwarded: number): void {
     // Remove any existing modal
     DailyLoginModal.dismiss();
 
@@ -142,10 +149,9 @@ export class DailyLoginModal {
     });
 
     // Auto-dismiss after 4 seconds
-    setTimeout(() => DailyLoginModal.dismiss(), 4000);
-
-    // Update coin display in HUD
-    adjustCoinBalance(coinsAwarded);
+    setTimeout(() => {
+      if (this.panel === panel) this.dismiss();
+    }, 4000);
   }
 
   static dismiss(): void {
