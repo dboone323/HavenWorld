@@ -96,3 +96,5 @@ playwright/.cache/
 
 # Local docs
 *.docx
+/runs/
+/tasks/
