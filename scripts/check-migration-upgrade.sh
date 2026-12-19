@@ -20,7 +20,7 @@ sql <<'SQL'
 INSERT INTO public.users (id, username, email, "passwordHash") VALUES
   ('upgrade-sender', 'upgrade_sender', 'sender@example.invalid', 'fixture-only'),
   ('upgrade-receiver', 'upgrade_receiver', 'receiver@example.invalid', 'fixture-only');
-INSERT INTO public.rooms (id,name) VALUES ('upgrade-room','Fixture room');
+INSERT INTO public.rooms (id,name,"updatedAt") VALUES ('upgrade-room','Fixture room', TIMESTAMP '2026-01-01');
 INSERT INTO public.items (id, name, category, "spriteKey")
   VALUES ('upgrade-item', 'Fixture', 'HAIR', 'fixture');
 SQL
