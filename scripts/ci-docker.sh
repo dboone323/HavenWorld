@@ -203,6 +203,7 @@ echo -e "\n${BOLD}[2/5] Running Client Tests (node:22)...${RESET}"
 CLIENT_TEST_LOG="$TMP_DIR/client-test.log"
 if docker_node "pnpm --filter client test -- --run" >"$CLIENT_TEST_LOG" 2>&1; then
   STEP_CLIENT_TEST="PASS"
+  grep -E "Test Files +|Tests +" "$CLIENT_TEST_LOG" | tail -n 2
   # Extract test counts from vitest output
   FILES_COUNT=$(grep -oE "Test Files +[0-9]+ passed" "$CLIENT_TEST_LOG" | awk '{print $3}' | tail -n 1)
   TESTS_COUNT=$(grep -oE "Tests +[0-9]+ passed" "$CLIENT_TEST_LOG" | awk '{print $2}' | tail -n 1)
@@ -250,15 +251,26 @@ fi
 
 # Prepare Server DB inside container
 echo -e "\n${BOLD}[5/5] Preparing Test DB & Running Server Tests...${RESET}"
-echo -e "  ${DIM}--> Pushing Prisma schema and seeding test DB (havenworld_test)...${RESET}"
+echo -e "  ${DIM}--> Applying Prisma migrations and seeding test DB (havenworld_test)...${RESET}"
 DB_PREP_LOG="$TMP_DIR/server-db-prep.log"
 DATABASE_URL="postgresql://postgres:havenworld_test_password@havenworld-test-postgres:5432/havenworld_test" \
-docker_node --network "$TEST_NET" "pnpm --filter server exec prisma db push --accept-data-loss && pnpm --filter server exec ts-node prisma/seed.ts" >"$DB_PREP_LOG" 2>&1 || {
-  echo -e "${RED}Failed to push schema or seed test database.${RESET}"
+docker_node --network "$TEST_NET" "pnpm --filter server exec prisma migrate deploy && pnpm --filter server exec ts-node prisma/seed.ts" >"$DB_PREP_LOG" 2>&1 || {
+  echo -e "${RED}Failed to apply migrations or seed test database.${RESET}"
   cat "$DB_PREP_LOG"
   STEP_SERVER_TEST="FAIL"
-  DETAIL_SERVER_TEST="DB schema push / seed failed"
+  DETAIL_SERVER_TEST="DB migration / seed failed"
 }
+
+if [ "$STEP_SERVER_TEST" != "FAIL" ]; then
+  UPGRADE_LOG="$TMP_DIR/server-db-upgrade.log"
+  if bash scripts/check-migration-upgrade.sh havenworld-test-postgres >"$UPGRADE_LOG" 2>&1; then
+    cat "$UPGRADE_LOG"
+  else
+    cat "$UPGRADE_LOG"
+    STEP_SERVER_TEST="FAIL"
+    DETAIL_SERVER_TEST="Populated migration upgrade failed"
+  fi
+fi
 
 if [ "$STEP_SERVER_TEST" != "FAIL" ]; then
   echo -e "  ${DIM}--> Executing server Jest test suite (node:22 against test stack)...${RESET}"
@@ -268,6 +280,7 @@ if [ "$STEP_SERVER_TEST" != "FAIL" ]; then
      NODE_ENV="test" \
      docker_node --network "$TEST_NET" "pnpm --filter server test" >"$SERVER_TEST_LOG" 2>&1; then
     STEP_SERVER_TEST="PASS"
+    grep -E "Test Suites:|^Tests:" "$SERVER_TEST_LOG" | tail -n 2
     SUITES_COUNT=$(grep -oE "Test Suites: +[0-9]+ passed" "$SERVER_TEST_LOG" | awk '{print $3}' | tail -n 1)
     TESTS_COUNT=$(grep -oE "Tests: +[0-9]+ passed" "$SERVER_TEST_LOG" | awk '{print $2}' | tail -n 1)
     if [ -n "$SUITES_COUNT" ] && [ -n "$TESTS_COUNT" ]; then
