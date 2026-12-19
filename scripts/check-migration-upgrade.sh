@@ -20,6 +20,7 @@ sql <<'SQL'
 INSERT INTO public.users (id, username, email, "passwordHash") VALUES
   ('upgrade-sender', 'upgrade_sender', 'sender@example.invalid', 'fixture-only'),
   ('upgrade-receiver', 'upgrade_receiver', 'receiver@example.invalid', 'fixture-only');
+INSERT INTO public.rooms (id,name) VALUES ('upgrade-room','Fixture room');
 INSERT INTO public.items (id, name, category, "spriteKey")
   VALUES ('upgrade-item', 'Fixture', 'HAIR', 'fixture');
 SQL
@@ -28,7 +29,9 @@ sql <<'SQL'
 DO $test$
 BEGIN
   IF (SELECT count(*) FROM public.users WHERE id IN ('upgrade-sender', 'upgrade-receiver')) <> 2
-    OR NOT EXISTS (SELECT FROM public.items WHERE id='upgrade-item' AND name='Fixture') THEN
+    OR NOT EXISTS (SELECT FROM public.items WHERE id='upgrade-item' AND name='Fixture')
+    OR NOT EXISTS (SELECT FROM public.rooms WHERE id='upgrade-room'
+      AND "floorTexture"='floor-wood-oak' AND "wallTexture"='wall-plaster-white') THEN
     RAISE EXCEPTION 'Populated migration-only rows were not preserved';
   END IF;
   IF (SELECT count(*) FROM pg_class WHERE oid IN ('public.direct_messages'::regclass,
@@ -45,7 +48,10 @@ SQL
 echo 'Populated legacy upgrade: old rows preserved, new message/listing writes passed'
 # An already-present schema can have a different RLS flag because schema push
 # does not manage it. This is only an isolated test fixture, not a policy change.
-sql -c 'ALTER TABLE public.direct_messages DISABLE ROW LEVEL SECURITY'
+sql <<'SQL'
+ALTER TABLE public.direct_messages DISABLE ROW LEVEL SECURITY;
+UPDATE public.rooms SET "floorTexture"='fixture-custom-floor', "wallTexture"=NULL WHERE id='upgrade-room';
+SQL
 sql <"$repair"
 sql <<'SQL'
 DO $test$
@@ -53,7 +59,9 @@ BEGIN
   IF NOT EXISTS (SELECT FROM public.direct_messages WHERE id='upgrade-dm'
         AND content='synthetic body' AND "receiverId"='upgrade-receiver' AND NOT read)
     OR NOT EXISTS (SELECT FROM public.marketplace_listings WHERE id='upgrade-listing'
-        AND "priceCoins"=17 AND "itemId"='upgrade-item' AND status='ACTIVE') THEN
+        AND "priceCoins"=17 AND "itemId"='upgrade-item' AND status='ACTIVE')
+    OR NOT EXISTS (SELECT FROM public.rooms WHERE id='upgrade-room'
+       AND "floorTexture"='fixture-custom-floor' AND "wallTexture" IS NULL) THEN
     RAISE EXCEPTION 'Existing message or listing was rewritten';
   END IF;
   IF (SELECT relrowsecurity FROM pg_class WHERE oid='public.direct_messages'::regclass)

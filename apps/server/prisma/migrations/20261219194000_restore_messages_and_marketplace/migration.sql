@@ -1,7 +1,12 @@
 -- Repair migration history without rewriting migrations or rebuilding existing tables.
 -- Some installations already have these objects from prisma db push.
 BEGIN;
-SET LOCAL search_path = public, pg_catalog;
+SET LOCAL search_path = pg_catalog, public;
+
+-- Exact Prisma catalog diff also identified these nullable room defaults.
+ALTER TABLE public.rooms
+  ADD COLUMN IF NOT EXISTS "floorTexture" text DEFAULT 'floor-wood-oak',
+  ADD COLUMN IF NOT EXISTS "wallTexture" text DEFAULT 'wall-plaster-white';
 
 DO $migration$
 DECLARE

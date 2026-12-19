@@ -254,7 +254,7 @@ echo -e "\n${BOLD}[5/5] Preparing Test DB & Running Server Tests...${RESET}"
 echo -e "  ${DIM}--> Applying Prisma migrations and seeding test DB (havenworld_test)...${RESET}"
 DB_PREP_LOG="$TMP_DIR/server-db-prep.log"
 DATABASE_URL="postgresql://postgres:havenworld_test_password@havenworld-test-postgres:5432/havenworld_test" \
-docker_node --network "$TEST_NET" "pnpm --filter server exec prisma migrate deploy && pnpm --filter server exec ts-node prisma/seed.ts" >"$DB_PREP_LOG" 2>&1 || {
+docker_node --network "$TEST_NET" "pnpm --filter server exec prisma migrate deploy && pnpm --filter server exec prisma migrate diff --from-url \"\$DATABASE_URL\" --to-schema-datamodel prisma/schema.prisma --exit-code && pnpm --filter server exec ts-node prisma/seed.ts" >"$DB_PREP_LOG" 2>&1 || {
   echo -e "${RED}Failed to apply migrations or seed test database.${RESET}"
   cat "$DB_PREP_LOG"
   STEP_SERVER_TEST="FAIL"
