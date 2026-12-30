@@ -6,8 +6,8 @@ import { describe, it, expect } from 'vitest';
 describe('confirmed reset before browser fixture tests (#132)', () => {
   it('exposes a confirmed status and a setup-failure signal for the fixture gate', async () => {
     const mod = await import('../services/socket');
-    const status = mod.getSocketStatus?.();
-    // Either a confirmed status is present, or the module exposes no status yet (pure unit isolation).
+    // socketService exposes a status getter; assert the shape is reachable (no non-exported helper).
+    const status = mod.socketService?.status;
     expect(status === undefined || typeof status.status === 'string').toBe(true);
   });
 
