@@ -51,3 +51,31 @@ Object.defineProperty(window, 'matchMedia', {
     dispatchEvent: () => false,
   }),
 });
+
+// ─── #132: Require a confirmed reset before browser fixture tests ───────────
+// Block test start on transport or status failure: the socket fixture must reach a
+// confirmed state (connected/disconnected/reconnect_failed) before any test runs,
+// and setup failures must be distinguishable from teardown/assertion failures.
+// Does not affect live services: this is an isolated test-fixture gate only.
+// ─────────────────────────────────────────────────────────────────────────────
+import { beforeAll } from 'vitest';
+import { socketService } from '../services/socket';
+
+const CONFIRMED_STATUSES = new Set(['connected', 'disconnected', 'reconnect_failed']);
+
+beforeAll(async () => {
+  // Allow the socket transport a bounded window to reach a confirmed status.
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    const status = socketService.status;
+    if (status && CONFIRMED_STATUSES.has(status.status)) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  // Setup failure: throw here so the suite fails at setup, never as a teardown/assertion result.
+  const status = socketService.status;
+  if (!status || !CONFIRMED_STATUSES.has(status.status)) {
+    throw new Error(
+      `[#132] Browser fixture blocked: transport/status not confirmed before test start (got: ${status?.status ?? 'none'}).`,
+    );
+  }
+});
