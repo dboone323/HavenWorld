@@ -3,7 +3,26 @@ import { DailyLoginStreakService } from '../DailyLoginStreakService';
 import { prisma } from '../../prisma';
 import { createTestUser } from '../../../__tests__/helpers/factories';
 import { truncateAllTables } from '../../../__tests__/helpers/dbHelpers';
-import { getDailyQuests } from '@havenworld/shared';
+import { SOCKET_EVENTS, getDailyQuests } from '@havenworld/shared';
+import * as sockets from '../../sockets';
+
+interface FakeEmit {
+  room: string;
+  event: string;
+  payload: unknown;
+}
+
+function createFakeIo() {
+  const emissions: FakeEmit[] = [];
+  const io = {
+    to: jest.fn((room: string) => ({
+      emit: jest.fn((event: string, payload: unknown) => {
+        emissions.push({ room, event, payload });
+      }),
+    })),
+  };
+  return { io: io as any, emissions };
+}
 
 describe('QuestService & Daily Streak Economy', () => {
   beforeAll(async () => {
@@ -119,6 +138,93 @@ describe('QuestService & Daily Streak Economy', () => {
       const userAfterExcess = await prisma.user.findUnique({ where: { id: user.id } });
       expect(userAfterExcess?.havenCoins).toBe(initialCoins + targetQuest.rewardCoins);
       expect(userAfterExcess?.havenGems).toBe(initialGems + targetQuest.rewardGems);
+    });
+  });
+
+  describe('Quest completion atomicity and events', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('awards one reward and emits one completion, and repeat requests do not re-award', async () => {
+      const user = await createTestUser({ havenCoins: 100, havenGems: 10 });
+      const testDate = new Date('2026-10-27T12:00:00Z');
+
+      const quests = await QuestService.getUserDailyQuests(user.id, testDate);
+      expect(quests).toHaveLength(3);
+      const target = quests[0];
+      const targetTemplate = getDailyQuests(testDate).find((t) => t.id === target.questId)!;
+      expect(targetTemplate).toBeDefined();
+      expect(target.rewardCoins).toBe(targetTemplate.rewardCoins);
+      expect(target.rewardGems).toBe(targetTemplate.rewardGems);
+
+      const { io, emissions } = createFakeIo();
+      jest.spyOn(sockets, 'getIO').mockReturnValue(io);
+
+      await QuestService.incrementProgress(user.id, targetTemplate.actionType, target.goal, testDate);
+
+      const afterComplete = await prisma.user.findUnique({ where: { id: user.id } });
+      expect(afterComplete?.havenCoins).toBe(100 + targetTemplate.rewardCoins);
+      expect(afterComplete?.havenGems).toBe(10 + targetTemplate.rewardGems);
+
+      const completions = emissions.filter((e) => e.event === SOCKET_EVENTS.QUEST_COMPLETE);
+      expect(completions).toHaveLength(1);
+      expect(completions[0].payload).toMatchObject({
+        questId: target.questId,
+        rewardCoins: targetTemplate.rewardCoins,
+        rewardGems: targetTemplate.rewardGems,
+      });
+
+      await QuestService.incrementProgress(user.id, targetTemplate.actionType, 5, testDate);
+
+      const afterRepeat = await prisma.user.findUnique({ where: { id: user.id } });
+      expect(afterRepeat?.havenCoins).toBe(100 + targetTemplate.rewardCoins);
+      expect(afterRepeat?.havenGems).toBe(10 + targetTemplate.rewardGems);
+      expect(emissions.filter((e) => e.event === SOCKET_EVENTS.QUEST_COMPLETE)).toHaveLength(1);
+    });
+
+    it('rolls back progress and reward when the reward write fails and emits no completion', async () => {
+      const user = await createTestUser({ havenCoins: 100, havenGems: 10 });
+      const testDate = new Date('2026-10-28T12:00:00Z');
+
+      const quests = await QuestService.getUserDailyQuests(user.id, testDate);
+      const target = quests[0];
+      const targetTemplate = getDailyQuests(testDate).find((t) => t.id === target.questId)!;
+      expect(targetTemplate).toBeDefined();
+
+      // Force the reward credit to overflow the user's 32-bit coin balance:
+      // pin the balance to the column max and the quest reward to a small
+      // positive value, so the increment in the transaction is guaranteed to
+      // fail regardless of the normal reward size.
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { havenCoins: 2_147_483_647 },
+      });
+      await prisma.dailyQuestProgress.update({
+        where: { id: target.id },
+        data: { rewardCoins: 1 },
+      });
+
+      const { io, emissions } = createFakeIo();
+      jest.spyOn(sockets, 'getIO').mockReturnValue(io);
+
+      let rewardWriteFailed = false;
+      try {
+        await QuestService.incrementProgress(user.id, targetTemplate.actionType, target.goal, testDate);
+      } catch {
+        rewardWriteFailed = true;
+      }
+      expect(rewardWriteFailed).toBe(true);
+
+      const record = await prisma.dailyQuestProgress.findUnique({ where: { id: target.id } });
+      expect(record?.progress).toBe(0);
+      expect(record?.completed).toBe(false);
+
+      const after = await prisma.user.findUnique({ where: { id: user.id } });
+      expect(after?.havenCoins).toBe(2_147_483_647);
+      expect(after?.havenGems).toBe(10);
+
+      expect(emissions.filter((e) => e.event === SOCKET_EVENTS.QUEST_COMPLETE)).toHaveLength(0);
     });
   });
 
