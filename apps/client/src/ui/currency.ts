@@ -1,10 +1,29 @@
 import { StreamerModeManager } from './StreamerModeManager';
 
 /**
+ * Monotonic revision for coin-balance writes. A balance read captures the
+ * revision when its request starts and is ignored if a write lands in between,
+ * so a stale /users/me response cannot clobber a newer balance (e.g. a daily
+ * reward that was already committed).
+ */
+let balanceRevision = 0;
+
+export function beginCoinBalanceRead(): number {
+  return balanceRevision;
+}
+
+export function applyCoinBalanceIfCurrent(balance: number, startedRevision: number): boolean {
+  if (startedRevision !== balanceRevision) return false;
+  setCoinBalance(balance);
+  return true;
+}
+
+/**
  * Updates the in-game coin balance display immediately and dispatches
  * a 'haven:coins-updated' window event.
  */
 export function setCoinBalance(newBalance: number): void {
+  balanceRevision += 1;
   const coinEl = document.getElementById('coin-amount');
   if (coinEl) {
     const val = Math.max(0, Math.floor(newBalance));

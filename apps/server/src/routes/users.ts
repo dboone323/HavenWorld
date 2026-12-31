@@ -190,10 +190,15 @@ router.post('/daily-claim', requireAuth, async (req: AuthRequest, res) => {
       lastDate.getUTCDate() === now.getUTCDate();
 
     if (isSameDay) {
+      const currentUser = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { havenCoins: true },
+      });
       return res.json({
         alreadyClaimed: true,
         streak: streak.currentStreak,
         coinsAwarded: 0,
+        coinBalance: currentUser?.havenCoins ?? 0,
       });
     }
 
@@ -211,9 +216,10 @@ router.post('/daily-claim', requireAuth, async (req: AuthRequest, res) => {
       },
     });
 
-    await prisma.user.update({
+    const updatedUser = await prisma.user.update({
       where: { id: userId },
       data: { havenCoins: { increment: coinsAwarded } },
+      select: { havenCoins: true },
     });
 
     await AchievementService.checkAndAward(userId, 'STREAK_UPDATE', { streak: newStreak });
@@ -222,6 +228,7 @@ router.post('/daily-claim', requireAuth, async (req: AuthRequest, res) => {
       alreadyClaimed: false,
       streak: newStreak,
       coinsAwarded,
+      coinBalance: updatedUser.havenCoins,
     });
   } else {
     const newStreak = 1;
@@ -236,9 +243,10 @@ router.post('/daily-claim', requireAuth, async (req: AuthRequest, res) => {
       },
     });
 
-    await prisma.user.update({
+    const updatedUser = await prisma.user.update({
       where: { id: userId },
       data: { havenCoins: { increment: coinsAwarded } },
+      select: { havenCoins: true },
     });
 
     await AchievementService.checkAndAward(userId, 'STREAK_UPDATE', { streak: newStreak });
@@ -247,6 +255,7 @@ router.post('/daily-claim', requireAuth, async (req: AuthRequest, res) => {
       alreadyClaimed: false,
       streak: newStreak,
       coinsAwarded,
+      coinBalance: updatedUser.havenCoins,
     });
   }
 });

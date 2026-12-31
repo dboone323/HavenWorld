@@ -1,13 +1,15 @@
 import { API_URL } from '../config';
 import { authService } from '../services/auth';
 import { showToast } from './ToastNotification';
-import { adjustCoinBalance } from './currency';
+import { adjustCoinBalance, setCoinBalance } from './currency';
 import { afterOnboardingDialog } from './OnboardingDialogs';
 
 interface DailyClaimResponse {
   alreadyClaimed: boolean;
   streak: number;
   coinsAwarded: number;
+  /** Committed balance after this claim, when the server provides it. */
+  coinBalance?: number;
 }
 
 /**
@@ -39,6 +41,11 @@ export class DailyLoginModal {
 
     if (data.alreadyClaimed || data.coinsAwarded === 0) {
       DailyLoginModal.clearBadge();
+      // Already claimed (or nothing awarded): sync the HUD to the committed
+      // balance so a stale local value cannot survive the claim check.
+      if (typeof data.coinBalance === 'number') {
+        setCoinBalance(data.coinBalance);
+      }
       if (explicit) {
         showToast({
           icon: '🎁',
@@ -50,7 +57,7 @@ export class DailyLoginModal {
     }
 
     DailyLoginModal.clearBadge();
-    await DailyLoginModal.show(data.streak, data.coinsAwarded);
+    await DailyLoginModal.show(data.streak, data.coinsAwarded, data.coinBalance);
   }
 
   private static clearBadge(): void {
@@ -59,9 +66,16 @@ export class DailyLoginModal {
     document.getElementById('btn-daily-gift')?.classList.remove('dock-btn--badge');
   }
 
-  static async show(streak: number, coinsAwarded: number): Promise<void> {
+  static async show(
+    streak: number,
+    coinsAwarded: number,
+    coinBalance?: number,
+  ): Promise<void> {
     // The server already granted the coins, even if the presentation waits.
-    adjustCoinBalance(coinsAwarded);
+    // Prefer the committed balance when the caller has it; the delta fallback
+    // keeps direct callers (and tests) working.
+    if (typeof coinBalance === 'number') setCoinBalance(coinBalance);
+    else adjustCoinBalance(coinsAwarded);
     await afterOnboardingDialog('tutorial-overlay', () => this.render(streak, coinsAwarded));
   }
 
