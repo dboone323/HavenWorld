@@ -76,6 +76,15 @@ export interface SocketStatusDetail {
 
 const MAX_RECONNECT_ATTEMPTS = 10;
 
+/**
+ * Socket handshake credentials. Always goes through AuthService.getToken(), so
+ * a stale access token is refreshed before the handshake and reconnects carry
+ * the fresh token instead of the expired one.
+ */
+function authHandshakeCallback(cb: (data: object) => void): void {
+  void authService.getToken().then((token) => cb({ token: token ?? '' }));
+}
+
 let _status: SocketStatusDetail = { status: 'disconnected', attempt: 0 };
 
 /** Broadcast the current connection state so the UI can react (banner, etc.). */
@@ -116,11 +125,9 @@ export const socketService = {
       reconnectionDelay:    1000,
       reconnectionDelayMax: 15_000,
       // Function form: evaluated on EVERY handshake (initial + each
-      // reconnect), so a refreshed access token is always the one sent.
-      // See updateAuth() and the 'auth:token-refreshed' listener below.
-      auth: (cb: (data: object) => void) => {
-        cb({ token: authService.token ?? '' });
-      },
+      // reconnect), and async: it refreshes a stale token first so the
+      // handshake always carries a live one. See authHandshakeCallback.
+      auth: authHandshakeCallback,
     });
 
     emitStatus('connecting');
@@ -152,6 +159,9 @@ export const socketService = {
         void authService.refresh().then((ok) => {
           if (ok) {
             socketService.updateAuth();
+            // Force a fresh handshake so the new token is used immediately
+            // instead of waiting for the next natural reconnect.
+            socketService.reconnectNow();
           } else {
             debugLog.warn('[Socket] Auth failed and token refresh unsuccessful — disconnecting.');
             socketService.disconnect();
@@ -309,9 +319,7 @@ export const socketService = {
    */
   updateAuth(): void {
     if (_socket) {
-      _socket.auth = (cb: (data: object) => void) => {
-        cb({ token: authService.token ?? '' });
-      };
+      _socket.auth = authHandshakeCallback;
     }
   },
 };

@@ -1,4 +1,4 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, type CookieOptions } from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { z } from 'zod';
@@ -47,13 +47,27 @@ const loginSchema = z.object({
   message: 'Either email or username must be provided.',
 });
 
-export const REFRESH_COOKIE_OPTIONS = {
-  httpOnly: true,
-  secure: process.env.NODE_ENV === 'production',
-  sameSite: 'strict' as const,
-  maxAge: 7 * 24 * 60 * 60 * 1000,
-  path: '/api/auth',
-};
+/**
+ * Refresh cookie options.
+ *
+ * Production is cross-site: the client is served from Cloudflare Pages
+ * (havenworld-game.pages.dev) and calls the API on 147-224-184-148.nip.io.
+ * SameSite=Strict suppresses the httpOnly refresh cookie on those cross-site
+ * refresh requests, so the session dies when the access token expires and on
+ * reload. SameSite=None; Secure is required for a cross-site refresh cookie;
+ * HttpOnly still keeps it unreachable from JavaScript. Dev/test are same-site
+ * and keep Strict.
+ */
+export function refreshCookieOptions(): CookieOptions {
+  const isProduction = process.env.NODE_ENV === 'production';
+  return {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: (isProduction ? 'none' : 'strict') as CookieOptions['sameSite'],
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+    path: '/api/auth',
+  };
+}
 
 /**
  * Issues a fresh access/refresh token pair, persists the refresh token
@@ -70,7 +84,7 @@ async function issueSession(
   const accessToken = generateAccessToken(user.id, user.username, user.role);
   const refreshToken = await generateRefreshToken(user.id);
   await redis.setEx(`refresh:${user.id}`, 7 * 24 * 3600, refreshToken);
-  res.cookie('refresh_token', refreshToken, REFRESH_COOKIE_OPTIONS);
+  res.cookie('refresh_token', refreshToken, refreshCookieOptions());
   return accessToken;
 }
 
@@ -469,8 +483,8 @@ router.post('/change-password', requireAuth, async (req: AuthRequest, res: Respo
 
   const { count } = await prisma.refreshToken.deleteMany({ where: { userId: user.id } });
   await redis.del(`refresh:${user.id}`);
-  res.clearCookie('refresh_token', { ...REFRESH_COOKIE_OPTIONS, maxAge: 0 });
-  res.clearCookie('refreshToken', { ...REFRESH_COOKIE_OPTIONS, maxAge: 0 });
+  res.clearCookie('refresh_token', { ...refreshCookieOptions(), maxAge: 0 });
+  res.clearCookie('refreshToken', { ...refreshCookieOptions(), maxAge: 0 });
 
   return res.json({
     success: true,
@@ -560,8 +574,8 @@ router.post('/reset-password', async (req: Request, res: Response) => {
   await redis.del(`refresh:${user.id}`);
 
   // Clear refresh and CSRF cookies on current client
-  res.clearCookie('refresh_token', { ...REFRESH_COOKIE_OPTIONS, maxAge: 0 });
-  res.clearCookie('refreshToken', { ...REFRESH_COOKIE_OPTIONS, maxAge: 0 });
+  res.clearCookie('refresh_token', { ...refreshCookieOptions(), maxAge: 0 });
+  res.clearCookie('refreshToken', { ...refreshCookieOptions(), maxAge: 0 });
   res.clearCookie('csrf_token');
 
   return res.json({
@@ -652,7 +666,7 @@ router.post('/refresh', async (req: Request, res: Response) => {
   );
 
   await redis.setEx(`refresh:${storedToken.user.id}`, 7 * 24 * 3600, newRefreshToken);
-  res.cookie('refresh_token', newRefreshToken, REFRESH_COOKIE_OPTIONS);
+  res.cookie('refresh_token', newRefreshToken, refreshCookieOptions());
 
   return res.json({ accessToken: newAccessToken });
 });
@@ -671,8 +685,8 @@ router.post('/logout', async (req: Request, res: Response) => {
       await redis.del(`refresh:${stored.userId}`);
     }
   }
-  res.clearCookie('refresh_token', { ...REFRESH_COOKIE_OPTIONS, maxAge: 0 });
-  res.clearCookie('refreshToken', { ...REFRESH_COOKIE_OPTIONS, maxAge: 0 });
+  res.clearCookie('refresh_token', { ...refreshCookieOptions(), maxAge: 0 });
+  res.clearCookie('refreshToken', { ...refreshCookieOptions(), maxAge: 0 });
   res.clearCookie('csrf_token');
   return res.json({ success: true, message: 'Logged out successfully.' });
 });
@@ -689,8 +703,8 @@ router.post('/logout-all', requireAuth, async (req: AuthRequest, res: Response) 
   });
 
   await redis.del(`refresh:${userId}`);
-  res.clearCookie('refresh_token', { ...REFRESH_COOKIE_OPTIONS, maxAge: 0 });
-  res.clearCookie('refreshToken', { ...REFRESH_COOKIE_OPTIONS, maxAge: 0 });
+  res.clearCookie('refresh_token', { ...refreshCookieOptions(), maxAge: 0 });
+  res.clearCookie('refreshToken', { ...refreshCookieOptions(), maxAge: 0 });
   res.clearCookie('csrf_token');
 
   return res.json({ success: true, devicesLoggedOut: count });

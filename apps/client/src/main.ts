@@ -18,6 +18,7 @@ import { MailboxPanel } from './ui/MailboxPanel';
 import { PassportModal } from './passport/PassportModal';
 import { PizzaScene } from './minigame/PizzaScene';
 import { authService } from './services/auth';
+import { installAuthFetchInterceptor } from './services/authFetch';
 import { socketService } from './services/socket';
 import { DailyLoginModal } from './ui/DailyLoginModal';
 import { HelpModal } from './ui/HelpModal';
@@ -47,6 +48,10 @@ if (verifyToken) {
 
 // ── Boot ──────────────────────────────────────────────────────────────────
 window.addEventListener('DOMContentLoaded', async () => {
+  // Refresh-aware authenticated fetch: silent refresh before expiry and one
+  // retry after a 401. Installed before any UI makes an authenticated call.
+  installAuthFetchInterceptor();
+
   // Apply saved Accessibility settings (UI scale, colorblind filter, dyslexia font)
   AccessibilityManager.getInstance().applyToDOM();
 
@@ -100,6 +105,16 @@ window.addEventListener('DOMContentLoaded', async () => {
     return;
   }
   const sm = SceneManager.getInstance();
+
+  // A failed refresh must leave a clean signed-out state with a visible
+  // reason, not a 401 behind the world UI. Explicit logout (no detail) is
+  // handled by its own caller and must not show this expiry toast.
+  window.addEventListener('auth:logout', (event) => {
+    const reason = (event as CustomEvent<{ reason?: string }>).detail?.reason;
+    if (!reason) return;
+    showToast({ icon: '⚠️', title: 'Signed out', subtitle: reason });
+    sm.switchTo('login').catch(debugLog.error);
+  });
 
   window.__havenEngine = haven;
   window.__havenSceneManager = sm;

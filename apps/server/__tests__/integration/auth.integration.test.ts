@@ -1,5 +1,6 @@
 import request from 'supertest';
 import { app } from '../../src/index';
+import { refreshCookieOptions } from '../../src/routes/auth';
 import { prisma } from '../../src/prisma';
 import { createTestUser, createTestInviteCode } from '../helpers/factories';
 import { truncateAllTables, seedMinimalData } from '../helpers/dbHelpers';
@@ -164,6 +165,56 @@ describe('Auth Integration — Full HTTP Flow', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toHaveProperty('accessToken');
+  });
+
+  it('builds a SameSite=None; Secure refresh cookie in production for the cross-site Pages client', () => {
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const opts = refreshCookieOptions();
+      expect(opts.httpOnly).toBe(true);
+      expect(opts.secure).toBe(true);
+      expect(opts.sameSite).toBe('none');
+      expect(opts.path).toBe('/api/auth');
+    } finally {
+      process.env.NODE_ENV = previous;
+    }
+  });
+
+  it('sets SameSite=None and Secure on the refresh cookie when the server runs in production', async () => {
+    await createTestUser({ email: 'prod-cookie@test.com', password: 'SecurePass1!', emailVerified: true });
+
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const res = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'prod-cookie@test.com', password: 'SecurePass1!' });
+
+      expect(res.status).toBe(200);
+      const cookies = res.headers['set-cookie'] as unknown as string[] | undefined;
+      const refreshCookie = cookies?.find((c) => c.startsWith('refresh_token='));
+      expect(refreshCookie).toBeDefined();
+      expect(refreshCookie).toContain('HttpOnly');
+      expect(refreshCookie).toContain('SameSite=None');
+      expect(refreshCookie).toContain('Secure');
+    } finally {
+      process.env.NODE_ENV = previous;
+    }
+  });
+
+  it('keeps SameSite=Strict on the refresh cookie outside production', async () => {
+    await createTestUser({ email: 'strict-cookie@test.com', password: 'SecurePass1!', emailVerified: true });
+
+    const res = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'strict-cookie@test.com', password: 'SecurePass1!' });
+
+    expect(res.status).toBe(200);
+    const cookies = res.headers['set-cookie'] as unknown as string[] | undefined;
+    const refreshCookie = cookies?.find((c) => c.startsWith('refresh_token='));
+    expect(refreshCookie).toContain('HttpOnly');
+    expect(refreshCookie).toContain('SameSite=Strict');
   });
 
   it('should return 401 when the refresh token cookie has expired or is invalid', async () => {

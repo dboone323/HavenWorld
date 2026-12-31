@@ -40,6 +40,12 @@ export class AuthService {
   private _user: AuthUser | null = null;
   private _apiUrl: string;
   private _refreshPromise: Promise<boolean> | null = null;
+  /**
+   * Whether a session has been established in this page (login/register or a
+   * successful restore). Used to decide whether a failed refresh should sign
+   * the user out with a reason or merely leave the login screen.
+   */
+  private _sessionEstablished = false;
 
   constructor(apiUrl?: string) {
     this._apiUrl = apiUrl || API_URL;
@@ -69,6 +75,7 @@ export class AuthService {
   setSession(accessToken: string | null, user: AuthUser | null = null): void {
     this._accessToken = accessToken;
     this._user = user;
+    if (accessToken) this._sessionEstablished = true;
   }
 
   async me(): Promise<AuthUser | null> {
@@ -102,6 +109,18 @@ export class AuthService {
     const nowSeconds = Math.floor(Date.now() / 1000);
     // Expiry safety window: treat token as expired if within 60s of expiry
     return exp - nowSeconds > 60;
+  }
+
+  /**
+   * True when a token is missing, unparseable, expired, or within the 60s
+   * safety window. The authenticated fetch wrapper uses this to refresh
+   * before sending instead of discovering expiry with a 401.
+   */
+  isTokenStale(token: string | null | undefined, skewMs = 60_000): boolean {
+    if (!token) return true;
+    const exp = parseJwtExp(token);
+    if (exp === null) return true;
+    return exp * 1000 - Date.now() <= skewMs;
   }
 
   getCsrfToken(): string | null {
@@ -152,6 +171,7 @@ export class AuthService {
     if (data.accessToken) {
       this._accessToken = data.accessToken;
       this._user = data.user ?? null;
+      this._sessionEstablished = true;
       // Session established via register (auto-verified accounts get an
       // access token) — UI that depends on auth should reload its user data.
       this.emitLoginEvent();
@@ -185,6 +205,7 @@ export class AuthService {
     if (data.accessToken) {
       this._accessToken = data.accessToken;
       this._user = data.user ?? null;
+      this._sessionEstablished = true;
       // Session established via login — UI that depends on auth (QuestHUD,
       // etc.) should reload its user data now.
       this.emitLoginEvent();
@@ -226,11 +247,15 @@ export class AuthService {
         method: 'POST',
         credentials: 'include',
       });
-      if (!res.ok) return false;
+      if (!res.ok) {
+        this.handleRefreshFailure();
+        return false;
+      }
       const data = await res.json();
       if (data.accessToken) {
         this._accessToken = data.accessToken;
         if (data.user) this._user = data.user;
+        this._sessionEstablished = true;
         // Let services/socket.ts re-attach the new token to the handshake.
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('auth:token-refreshed'));
@@ -241,9 +266,38 @@ export class AuthService {
         }
         return true;
       }
+      this.handleRefreshFailure();
       return false;
     } catch {
+      this.handleRefreshFailure();
       return false;
+    }
+  }
+
+  /**
+   * A refresh failed. If this page had a session, clear it and announce a
+   * signed-out state with a visible reason; on a cold page load with no
+   * session there is nothing to sign out, so stay silent and let the login
+   * screen render normally.
+   */
+  private handleRefreshFailure(): void {
+    if (!this._sessionEstablished) return;
+    this.clearSession('Your session expired. Please sign in again.');
+  }
+
+  /**
+   * Clear the in-memory session and, when a reason is supplied, dispatch
+   * auth:logout with it so main.ts can show a clean signed-out state and a
+   * readable reason instead of leaving a 401 behind a signed-in UI.
+   */
+  clearSession(reason?: string): void {
+    this._accessToken = null;
+    this._user = null;
+    this._sessionEstablished = false;
+    if (reason && typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('auth:logout', { detail: { reason } })
+      );
     }
   }
 
@@ -260,12 +314,12 @@ export class AuthService {
     } catch {
       // Ignore network errors on logout
     }
-    this._accessToken = null;
-    this._user = null;
+    this.clearSession();
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem('haven_token');
     }
     if (typeof window !== 'undefined') {
+      // No reason: this was an explicit logout, not an expiry.
       window.dispatchEvent(new CustomEvent('auth:logout'));
     }
   }
@@ -291,6 +345,7 @@ export class AuthService {
 
     this._accessToken = null;
     this._user = null;
+    this._sessionEstablished = false;
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem('haven_token');
     }
