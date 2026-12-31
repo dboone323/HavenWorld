@@ -27,31 +27,53 @@ export const STAMP_NAMES = [
   'Legend of Haven',
 ];
 
+function nextMilestoneTier(nextCount: number): string {
+  if (nextCount >= 20) return 'DIAMOND';
+  if (nextCount >= 15) return 'PLATINUM';
+  if (nextCount >= 10) return 'GOLD';
+  if (nextCount >= 5) return 'SILVER';
+  return 'BRONZE';
+}
+
 export class PassportModal {
   private overlay: HTMLElement | null = null;
+  private opening: Promise<void> | null = null;
+
+  isOpen(): boolean {
+    return this.overlay !== null;
+  }
 
   async open(targetUserId?: string): Promise<void> {
+    if (this.overlay) return;
+    if (this.opening) return this.opening;
+
     const userId = targetUserId || authService.user?.id;
-    if (!userId || this.overlay) return;
+    if (!userId) return;
 
-    const token = authService.token || (await authService.getToken()) || '';
+    this.opening = (async () => {
+      const token = authService.token || (await authService.getToken()) || '';
 
-    try {
-      const res = await fetch(`${SERVER_URL}/api/passport/${userId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        credentials: 'include',
-      });
+      try {
+        const res = await fetch(`${SERVER_URL}/api/passport/${userId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          credentials: 'include',
+        });
 
-      if (!res.ok) {
-        alert('Could not load passport');
-        return;
+        if (!res.ok) {
+          alert('Could not load passport');
+          return;
+        }
+
+        const passport: PassportData = await res.json();
+        this.render(passport);
+      } catch {
+        alert('Failed to connect to passport service');
       }
+    })().finally(() => {
+      this.opening = null;
+    });
 
-      const passport: PassportData = await res.json();
-      this.render(passport);
-    } catch {
-      alert('Failed to connect to passport service');
-    }
+    return this.opening;
   }
 
   close(): void {
@@ -151,6 +173,19 @@ export class PassportModal {
           <div>
             <h2 style="margin: 0; font-size: 1.4rem; color: #a5b4fc;">${escapeHtml(passport.username)}'s Passport</h2>
             <div style="font-size: 0.8rem; color: #94a3b8;">Citizen since ${escapeHtml(joinDateStr)} · ${passport.stamps.length}/${allStampNames.length} Stamps</div>
+            ${passport.milestone ? `
+              <div style="margin-top: 6px; font-size: 0.78rem; color: #c7d2fe;">
+                Level <strong style="color: #fbbf24;">${escapeHtml(passport.milestone.tier)}</strong>
+                · XP ${passport.milestone.completionPercentage}%
+                ${passport.milestone.nextMilestoneCount != null
+                  ? `· ${passport.milestone.nextMilestoneCount} to ${escapeHtml(nextMilestoneTier(passport.milestone.nextMilestoneCount))}`
+                  : '· MAX'}
+                ${passport.featuredBadge ? `· Badge ${escapeHtml(passport.featuredBadge)}` : ''}
+              </div>
+              <div style="height: 6px; background: #312e81; border-radius: 3px; overflow: hidden; margin-top: 6px;">
+                <div style="height: 100%; width: ${passport.milestone.completionPercentage}%; background: linear-gradient(90deg, #38bdf8, #a78bfa);"></div>
+              </div>
+            ` : ''}
           </div>
         </div>
         <button id="btn-close-passport" style="background: transparent; border: none; color: #aaa; font-size: 1.4rem; cursor: pointer;">✕</button>
@@ -193,7 +228,12 @@ export class PassportModal {
 
     panel.querySelector('#btn-close-passport')?.addEventListener('click', () => this.close());
     this.overlay.addEventListener('click', (e) => {
-      if (e.target === this.overlay) this.close();
+      if (e.target !== this.overlay) return;
+      // The second click of a double-click can land on the overlay after the
+      // modal opens. Closing there would make a double-click look like the
+      // button does nothing, so ignore it and leave the passport open.
+      if (e.detail > 1) return;
+      this.close();
     });
   }
 }
