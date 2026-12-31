@@ -337,6 +337,13 @@ export interface AchievementStampData {
   earnedAt: string;
 }
 
+export interface PassportMilestone {
+  tier: string;
+  badge: string;
+  completionPercentage: number;
+  nextMilestoneCount: number | null;
+}
+
 export interface PassportData {
   userId: string;
   username: string;
@@ -348,6 +355,8 @@ export interface PassportData {
   fishCount: number;
   totalTips: number;
   completedTrades: number;
+  milestone?: PassportMilestone;
+  featuredBadge?: string | null;
 }
 
 // §11 Loft Ambient Moods
