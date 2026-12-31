@@ -65,6 +65,7 @@ import { MinimapRadar } from '../ui/MinimapRadar';
 import { IdleStateManager } from '../engine/IdleStateManager';
 import { CollaborativeWhiteboard } from '../ui/CollaborativeWhiteboard';
 import { StreamerModeManager } from '../ui/StreamerModeManager';
+import { syncCoinBalanceFromMe } from '../ui/coinBalance';
 import { setCoinBalance } from '../ui/currency';
 import { escapeHtml } from '../utils/escapeHtml';
 import { isChibiStandinsEnabled } from '../utils/chibiRemoteFlag';
@@ -629,20 +630,15 @@ export async function createRoomScene(
 
   // ── Coin Balance HUD ─────────────────────────────────────────────────────
   const coinAmount = document.getElementById('coin-amount');
-  authService.getToken().then((tokenVal) => {
-    if (coinAmount && tokenVal) {
-      fetch(`${API_URL}/users/me`, {
-        headers: { Authorization: `Bearer ${tokenVal}` },
-      })
-        .then((r) => r.json())
-        .then((me) => {
-          if (typeof me?.coinBalance === 'number') {
-            setCoinBalance(me.coinBalance);
-          }
-        })
-        .catch(() => { /* non-critical */ });
-    }
-  });
+  authService.getToken()
+    .then((tokenVal) => {
+      if (coinAmount && tokenVal) {
+        // Authoritative read, but it must not overwrite a newer balance write
+        // (e.g. a daily reward committed while the request was in flight).
+        void syncCoinBalanceFromMe(tokenVal);
+      }
+    })
+    .catch(() => { /* non-critical */ });
 
   // ── Daily Login Streak Modal ──────────────────────────────────────────────
   // Fires POST /api/users/daily-claim — shows modal only if today's reward wasn't collected yet
