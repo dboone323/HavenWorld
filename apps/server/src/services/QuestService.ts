@@ -92,44 +92,68 @@ export class QuestService {
       const newProgress = Math.min(record.goal, record.progress + amount);
       const isNowCompleted = newProgress >= record.goal;
 
-      await prisma.dailyQuestProgress.update({
-        where: { id: record.id },
-        data: {
+      // Commit the progress write and the reward together. A failed reward
+      // write must roll back the completion, otherwise a completed quest could
+      // be persisted without its credit. The conditional `completed: false`
+      // guard makes repeat/concurrent calls award once: only the caller that
+      // flips the row from false to true earns the reward.
+      const completion = await prisma.$transaction(async (tx) => {
+        const updated = await tx.dailyQuestProgress.updateMany({
+          where: { id: record.id, completed: false },
+          data: {
+            progress: newProgress,
+            completed: isNowCompleted,
+          },
+        });
+
+        if (updated.count === 0) {
+          // Another request already completed this quest; re-read it and treat
+          // this call as a no-op for reward/event purposes.
+          const current = await tx.dailyQuestProgress.findUnique({
+            where: { id: record.id },
+            select: { progress: true, completed: true },
+          });
+          return {
+            progress: current?.progress ?? newProgress,
+            completed: current?.completed ?? isNowCompleted,
+            awarded: false,
+          };
+        }
+
+        if (isNowCompleted) {
+          const updateData: { havenGems?: { increment: number }; havenCoins?: { increment: number } } = {};
+          if (record.rewardGems > 0) updateData.havenGems = { increment: record.rewardGems };
+          if (record.rewardCoins > 0) updateData.havenCoins = { increment: record.rewardCoins };
+
+          if (Object.keys(updateData).length > 0) {
+            await tx.user.update({ where: { id: userId }, data: updateData });
+          }
+        }
+
+        return {
           progress: newProgress,
           completed: isNowCompleted,
-        },
+          awarded: isNowCompleted,
+        };
       });
 
       const io = getIO();
       if (io) {
         io.to(`user:${userId}`).emit(SOCKET_EVENTS.QUEST_PROGRESS_UPDATE, {
           questId: tmpl.id,
-          progress: newProgress,
+          progress: completion.progress,
           goal: record.goal,
-          completed: isNowCompleted,
+          completed: completion.completed,
         });
       }
 
-      if (isNowCompleted) {
-        const updateData: { havenGems?: { increment: number }; havenCoins?: { increment: number } } = {};
-        if (record.rewardGems > 0) updateData.havenGems = { increment: record.rewardGems };
-        if (record.rewardCoins > 0) updateData.havenCoins = { increment: record.rewardCoins };
-
-        if (Object.keys(updateData).length > 0) {
-          await prisma.user.update({
-            where: { id: userId },
-            data: updateData,
-          });
-        }
-
-        if (io) {
-          io.to(`user:${userId}`).emit(SOCKET_EVENTS.QUEST_COMPLETE, {
-            questId: tmpl.id,
-            title: tmpl.title,
-            rewardCoins: record.rewardCoins,
-            rewardGems: record.rewardGems,
-          });
-        }
+      if (completion.awarded && io) {
+        io.to(`user:${userId}`).emit(SOCKET_EVENTS.QUEST_COMPLETE, {
+          questId: tmpl.id,
+          title: tmpl.title,
+          rewardCoins: record.rewardCoins,
+          rewardGems: record.rewardGems,
+        });
       }
     }
   }
