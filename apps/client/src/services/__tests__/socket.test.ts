@@ -2,6 +2,17 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { SOCKET_EVENTS } from '@shared/events';
 import type { SocketEventType } from '@shared/events';
 import { socketService } from '../socket';
+import { authService } from '../authService';
+
+function makeFutureJwt(): string {
+  const payload = {
+    sub: 'user_123',
+    iat: Math.floor(Date.now() / 1000),
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  };
+  const encoded = btoa(JSON.stringify(payload));
+  return `header.${encoded}.signature`;
+}
 
 describe('socketService (services/socket.ts — Real Functional Validation)', () => {
   let emitted: Array<{ event: SocketEventType; args: unknown[] }> = [];
@@ -127,15 +138,24 @@ describe('socketService (services/socket.ts — Real Functional Validation)', ()
     }
   });
 
-  it('(h) updateAuth() installs function-form auth so handshakes read the live token', () => {
-    socketService.connect();
-    socketService.updateAuth();
-    expect(typeof socketService.socket?.auth).toBe('function');
-    let authPayload: Record<string, unknown> | null = null;
-    (socketService.socket?.auth as unknown as (cb: (data: Record<string, unknown>) => void) => void)((data) => {
-      authPayload = data;
-    });
-    expect(authPayload).toEqual({ token: expect.any(String) });
+  it('(h) updateAuth() installs function-form auth so handshakes read the live token', async () => {
+    const liveToken = makeFutureJwt();
+    authService.setSession(liveToken, { id: 'user_123', username: 'u1', email: 'u1@example.com' });
+    try {
+      socketService.connect();
+      socketService.updateAuth();
+      expect(typeof socketService.socket?.auth).toBe('function');
+      let authPayload: Record<string, unknown> | null = null;
+      await new Promise<void>((resolve) => {
+        (socketService.socket?.auth as unknown as (cb: (data: Record<string, unknown>) => void) => void)((data) => {
+          authPayload = data;
+          resolve();
+        });
+      });
+      expect(authPayload).toEqual({ token: liveToken });
+    } finally {
+      authService.clearSession();
+    }
   });
 
   it('(i) reconnectNow() creates a socket when none exists (manual retry after exhaustion)', () => {
