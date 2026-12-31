@@ -20,6 +20,15 @@ jobs:
           source: "load-tests/"
           target: "/home/havenworld/load-tests/"
 
+      - name: Copy load test runner to Oracle VM
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.ORACLE_HOST }}
+          username: havenworld
+          key: ${{ secrets.ORACLE_SSH_KEY }}
+          source: "scripts/run-load-tests.sh"
+          target: "/home/havenworld/run-load-tests.sh"
+
       - name: Run k6 load tests on Oracle VM
         uses: appleboy/ssh-action@v1.0.3
         with:
@@ -28,28 +37,26 @@ jobs:
           key: ${{ secrets.ORACLE_SSH_KEY }}
           script: |
             cd /home/havenworld
-            mkdir -p load-test-results
-            echo "Running WebSocket concurrent test..."
-            k6 run --out json=load-test-results/ws-$(date +%Y%m%d).json load-tests/ws-concurrent.js
-            echo "Running Auth API load test..."
-            k6 run -e BASE_URL="http://localhost:3000" --out json=load-test-results/auth-$(date +%Y%m%d).json load-tests/api-auth.js
-            echo "Running Fishing economy test..."
-            k6 run --out json=load-test-results/fishing-$(date +%Y%m%d).json load-tests/fishing-concurrent.js
-            echo "All load tests complete."
+            # Fail-closed: the runner exits nonzero if any test or its outcome
+            # is missing, so the job cannot go green without complete results.
+            export APP_DIR="/home/havenworld"
+            export RESULTS_DIR="/home/havenworld/load-test-results"
+            export RUN_ID="${{ github.run_id }}-${{ github.run_attempt }}"
+            bash run-load-tests.sh
 
-      - name: Download load test results
+      - name: Download current run results
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.ORACLE_HOST }}
           username: havenworld
           key: ${{ secrets.ORACLE_SSH_KEY }}
-          source: "/home/havenworld/load-test-results/*.json"
+          source: "/home/havenworld/load-test-results/${{ github.run_id }}-${{ github.run_attempt }}/*.json"
           target: "load-test-results/"
 
-      - name: Upload results as GitHub Actions artifact
+      - name: Upload current run results as GitHub Actions artifact
         uses: actions/upload-artifact@v4
         with:
-          name: k6-results-${{ github.run_id }}
+          name: k6-results-${{ github.run_id }}-${{ github.run_attempt }}
           path: load-test-results/
           retention-days: 30
 
@@ -62,6 +69,6 @@ jobs:
             -d '{
               "from": "noreply@havenworld.gg",
               "to": ["daniel@havenworld.gg"],
-              "subject": "⚠️ HavenWorld Nightly Load Test FAILED — ${{ github.run_id }}",
-              "text": "One or more k6 threshold checks failed. Review artifacts at ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+              "subject": "⚠️ HavenWorld Nightly Load Test FAILED — run ${{ github.run_id }} attempt ${{ github.run_attempt }}",
+              "text": "One or more k6 tests failed or produced no outcome. Review artifacts at ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             }'

@@ -252,6 +252,10 @@ load-test: ## Run k6 load tests on Oracle (requires k6 on VM)
 load-test-local: dev-up ## Run k6 WebSocket load test locally (requires k6 locally)
 	k6 run load-tests/ws-concurrent.js --env BASE_URL=http://localhost:3000
 
+.PHONY: test-load-runner
+test-load-runner: ## Regression tests for the load-test runner (fake k6; no network)
+	bash scripts/test-run-load-tests.sh
+
 # ── Cleanup ───────────────────────────────────────────────────────────────────
 .PHONY: clean
 clean: ## Remove dist/ and coverage/ directories
