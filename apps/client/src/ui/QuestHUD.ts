@@ -6,6 +6,7 @@ import { audioEngine } from '../audio/AudioEngine';
 import { SERVER_URL } from '../config';
 import { escapeHtml } from '../utils/escapeHtml';
 import { showToast } from './ToastNotification';
+import { QUEST_PANEL_BASE_TOP, resolveQuestPanelLayout } from './questPanelLayout';
 import { adjustCoinBalance } from './currency';
 
 type QuestPanelStatus = 'idle' | 'loading' | 'error' | 'ready';
@@ -16,6 +17,9 @@ export class QuestHUD {
   private isCollapsed = true;
   private status: QuestPanelStatus = 'idle';
   private static spinnerStylesInjected = false;
+  private layoutObserver: ResizeObserver | null = null;
+  private observedChatPanel: Element | null = null;
+  private layoutFrame = 0;
 
   constructor() {
     this.createWidget();
@@ -59,12 +63,14 @@ export class QuestHUD {
       padding: 8px 12px;
       color: #e2e8f0;
       font-family: Calibri, sans-serif;
+      box-sizing: border-box;
       z-index: 80;
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
       transition: all 200ms;
     `;
 
     document.body.appendChild(this.container);
+    this.setupLayoutObserver();
     this.render();
   }
 
@@ -184,6 +190,86 @@ export class QuestHUD {
     this.container.querySelector('#quest-retry')?.addEventListener('click', () => {
       this.loadQuests();
     });
+    this.scheduleLayout();
+  }
+
+  // ── HUD / chat layout contract ───────────────────────────────────────────
+  // The chat panel owns the bottom-right corner; the HUD must stay above it.
+  // Resize/rotation alone isn't enough (the chat top moves with the viewport
+  // height even when the chat height is constant), so re-run on window resize.
+  private readonly onWindowResize = (): void => this.scheduleLayout();
+
+  private setupLayoutObserver(): void {
+    if (typeof ResizeObserver !== 'undefined') {
+      this.layoutObserver = new ResizeObserver(() => this.scheduleLayout());
+      if (this.container) this.layoutObserver.observe(this.container);
+    }
+    this.observeChatPanel();
+    window.addEventListener('resize', this.onWindowResize);
+  }
+
+  private observeChatPanel(): void {
+    const chat = document.getElementById('chat-panel');
+    if (!chat || chat === this.observedChatPanel) return;
+    this.observedChatPanel = chat;
+    this.layoutObserver?.observe(chat);
+  }
+
+  private scheduleLayout(): void {
+    if (this.layoutFrame) return;
+    const run = (): void => {
+      this.layoutFrame = 0;
+      this.layoutPanel();
+    };
+    if (typeof window.requestAnimationFrame === 'function') {
+      this.layoutFrame = window.requestAnimationFrame(run);
+    } else {
+      run();
+    }
+  }
+
+  private layoutPanel(): void {
+    const hud = this.container;
+    if (!hud) return;
+    this.observeChatPanel();
+    const chat = document.getElementById('chat-panel');
+    if (!chat || chat.classList.contains('hidden') || chat.getBoundingClientRect().height === 0) {
+      this.restorePanelPosition(hud);
+      return;
+    }
+    if (hud.classList.contains('hidden')) return;
+    const hudRect = hud.getBoundingClientRect();
+    if (hudRect.height === 0) return;
+    // scrollHeight is the uncapped content height; using it (instead of the
+    // possibly capped bounding-box height) keeps the resolver from clearing
+    // the cap and letting the panel grow back into the chat.
+    const naturalHeight = Math.max(hudRect.height, hud.scrollHeight || 0);
+    const layout = resolveQuestPanelLayout({
+      hudHeight: naturalHeight,
+      chatTop: chat.getBoundingClientRect().top,
+      viewportHeight: window.innerHeight,
+    });
+    if (layout.constrained) {
+      hud.style.setProperty('top', `${layout.top}px`, 'important');
+      if (layout.maxHeight !== null && layout.maxHeight < naturalHeight - 0.5) {
+        hud.style.maxHeight = `${layout.maxHeight}px`;
+        hud.style.overflowY = 'auto';
+      } else {
+        hud.style.removeProperty('max-height');
+        hud.style.removeProperty('overflow-y');
+      }
+    } else {
+      this.restorePanelPosition(hud);
+    }
+  }
+
+  private restorePanelPosition(hud: HTMLElement): void {
+    // Drop any constrained top (including !important) so the base position —
+    // or the mobile media query — applies again.
+    hud.style.removeProperty('top');
+    hud.style.top = `${QUEST_PANEL_BASE_TOP}px`;
+    hud.style.removeProperty('max-height');
+    hud.style.removeProperty('overflow-y');
   }
 
   /**
@@ -233,6 +319,12 @@ export class QuestHUD {
   dispose(): void {
     window.removeEventListener('auth:login', this.onAuthLogin);
     window.removeEventListener('auth:logout', this.onAuthLogout);
+    window.removeEventListener('resize', this.onWindowResize);
+    if (this.layoutFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.layoutFrame);
+    this.layoutFrame = 0;
+    this.layoutObserver?.disconnect();
+    this.layoutObserver = null;
+    this.observedChatPanel = null;
     this.container?.remove();
     this.container = null;
   }
