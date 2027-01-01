@@ -7,6 +7,7 @@ import { inventoryService } from '../services/InventoryService';
 import { getIO } from '../sockets';
 import { roomManager } from '../services/RoomManager';
 import { AchievementService } from '../services/AchievementService';
+import { DailyLoginRewardService } from '../services/DailyLoginRewardService';
 import {
   SOCKET_EVENTS,
   OUTFIT_SLOTS,
@@ -172,91 +173,32 @@ router.get('/gifts', requireAuth, async (req: AuthRequest, res) => {
   return res.json(gifts);
 });
 
-// POST /api/users/daily-claim — claim daily login reward
+// POST /api/users/daily-claim — claim daily login reward.
+// Atomic (#123): eligibility, the durable receipt, the streak and the credit
+// are one serializable transaction; a repeat or a racing entry point returns
+// the same receipt and never credits twice.
 router.post('/daily-claim', requireAuth, async (req: AuthRequest, res) => {
-  const userId = req.user!.userId;
-  const now = new Date();
+  try {
+    const result = await DailyLoginRewardService.claim(req.user!.userId);
 
-  // Find or create daily login streak record
-  let streak = await prisma.dailyLoginStreak.findUnique({
-    where: { userId },
-  });
-
-  if (streak) {
-    const lastDate = new Date(streak.lastLoginDate);
-    const isSameDay =
-      lastDate.getUTCFullYear() === now.getUTCFullYear() &&
-      lastDate.getUTCMonth() === now.getUTCMonth() &&
-      lastDate.getUTCDate() === now.getUTCDate();
-
-    if (isSameDay) {
-      const currentUser = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { havenCoins: true },
-      });
-      return res.json({
-        alreadyClaimed: true,
-        streak: streak.currentStreak,
-        coinsAwarded: 0,
-        coinBalance: currentUser?.havenCoins ?? 0,
-      });
+    if (!result.alreadyClaimed) {
+      // Auxiliary achievement only, after the reward commit. A failure here
+      // must never roll back or block the receipt/credit.
+      await AchievementService.checkAndAward(req.user!.userId, 'STREAK_UPDATE', {
+        streak: result.streak,
+      }).catch(() => undefined);
     }
 
-    // Check if streak was missed (more than 48h)
-    const diffHours = (now.getTime() - lastDate.getTime()) / (1000 * 60 * 60);
-    const newStreak = diffHours <= 48 ? streak.currentStreak + 1 : 1;
-    const coinsAwarded = Math.min(newStreak, 7) * 20;
-
-    streak = await prisma.dailyLoginStreak.update({
-      where: { userId },
-      data: {
-        currentStreak: newStreak,
-        longestStreak: Math.max(newStreak, streak.longestStreak),
-        lastLoginDate: now,
-      },
-    });
-
-    const updatedUser = await prisma.user.update({
-      where: { id: userId },
-      data: { havenCoins: { increment: coinsAwarded } },
-      select: { havenCoins: true },
-    });
-
-    await AchievementService.checkAndAward(userId, 'STREAK_UPDATE', { streak: newStreak });
-
     return res.json({
-      alreadyClaimed: false,
-      streak: newStreak,
-      coinsAwarded,
-      coinBalance: updatedUser.havenCoins,
+      alreadyClaimed: result.alreadyClaimed,
+      streak: result.streak,
+      coinsAwarded: result.coinsAwarded,
+      gemsAwarded: result.gemsAwarded,
+      coinBalance: result.coinBalance,
+      receipt: result.receipt,
     });
-  } else {
-    const newStreak = 1;
-    const coinsAwarded = 20;
-
-    streak = await prisma.dailyLoginStreak.create({
-      data: {
-        userId,
-        currentStreak: newStreak,
-        longestStreak: newStreak,
-        lastLoginDate: now,
-      },
-    });
-
-    const updatedUser = await prisma.user.update({
-      where: { id: userId },
-      data: { havenCoins: { increment: coinsAwarded } },
-      select: { havenCoins: true },
-    });
-
-    await AchievementService.checkAndAward(userId, 'STREAK_UPDATE', { streak: newStreak });
-
-    return res.json({
-      alreadyClaimed: false,
-      streak: newStreak,
-      coinsAwarded,
-      coinBalance: updatedUser.havenCoins,
-    });
+  } catch {
+    return res.status(500).json({ error: 'Failed to claim daily reward' });
   }
 });
 
