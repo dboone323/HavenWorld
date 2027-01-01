@@ -107,13 +107,33 @@ window.addEventListener('DOMContentLoaded', async () => {
   const sm = SceneManager.getInstance();
 
   // A failed refresh must leave a clean signed-out state with a visible
-  // reason, not a 401 behind the world UI. Explicit logout (no detail) is
-  // handled by its own caller and must not show this expiry toast.
+  // reason, not a 401 behind the world UI. Explicit logout (no reason) also
+  // returns to the login screen; its own confirmation/warning follows.
   window.addEventListener('auth:logout', (event) => {
     const reason = (event as CustomEvent<{ reason?: string }>).detail?.reason;
-    if (!reason) return;
-    showToast({ icon: '⚠️', title: 'Signed out', subtitle: reason });
+    if (reason) {
+      showToast({ icon: '⚠️', title: 'Signed out', subtitle: reason });
+    }
     sm.switchTo('login').catch(debugLog.error);
+  });
+
+  // Explicit sign-out: local state is already final, but if the server could
+  // not confirm the revocation the user must know the session may survive
+  // elsewhere. Confirmed sign-outs stay quiet (the login screen is feedback).
+  window.addEventListener('auth:signout-result', (event) => {
+    const { confirmed, reason } = (event as CustomEvent<{
+      confirmed: boolean;
+      reason?: string;
+    }>).detail;
+    if (!confirmed) {
+      showToast({
+        icon: '⚠️',
+        title: 'Signed out on this device',
+        subtitle:
+          reason ??
+          'The server could not confirm sign-out. Your session may still be active elsewhere.',
+      });
+    }
   });
 
   window.__havenEngine = haven;
@@ -231,10 +251,11 @@ window.addEventListener('DOMContentLoaded', async () => {
     sm.switchTo('lobby').catch(debugLog.error);
   });
 
-  // Logout handler
+  // Logout handler. The auth:logout listener owns navigation to the login
+  // screen so every sign-out path (button, expiry, account deletion, socket
+  // restart) lands in one place. Local state/socket are cleared by the service.
   const handleLogout = () => {
     authService.logout();
-    sm.switchTo('login').catch(debugLog.error);
     customizer?.dispose();
     customizer = null;
   };
