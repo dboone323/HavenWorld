@@ -1,6 +1,7 @@
 import * as BABYLON from '@babylonjs/core';
 import { GridMaterial } from '@babylonjs/materials';
 import { FurnitureManager, type PlacedFurniture } from './FurnitureManager';
+import { DecoratorDraft } from './decoratorTray';
 import { SERVER_URL, assetUrl } from '../config';
 import { authService } from '../services/auth';
 import { showToast } from '../ui/ToastNotification';
@@ -22,6 +23,28 @@ export interface FurniturePlacement {
   isNew?: boolean;
   isRemoved?: boolean;
 }
+
+/** Map furniture itemId → dedicated UI icon path (module-level so tray
+ *  re-renders after Put Away can reuse it for returned items). */
+const FURNITURE_ICONS: Record<string, string> = {
+  'furniture-chair': '/assets/sprites/furniture/furniture-chair.png',
+  'furniture-table': '/assets/sprites/furniture/furniture-table.png',
+  'furniture-sofa': '/assets/sprites/furniture/furniture-sofa.png',
+  'furniture-bookshelf': '/assets/sprites/furniture/furniture-bookshelf.png',
+  'furniture-plant': '/assets/sprites/furniture/furniture-plant.png',
+  'furniture-lamp': '/assets/sprites/furniture/furniture-lamp.png',
+  'furniture-rug': '/assets/sprites/furniture/furniture-rug.png',
+  'furniture-painting': '/assets/sprites/furniture/furniture-painting.png',
+  // Legacy fallback keys without prefix
+  chair: '/assets/sprites/furniture/furniture-chair.png',
+  table: '/assets/sprites/furniture/furniture-table.png',
+  sofa: '/assets/sprites/furniture/furniture-sofa.png',
+  bookshelf: '/assets/sprites/furniture/furniture-bookshelf.png',
+  plant: '/assets/sprites/furniture/furniture-plant.png',
+  lamp: '/assets/sprites/furniture/furniture-lamp.png',
+  rug: '/assets/sprites/furniture/furniture-rug.png',
+  painting: '/assets/sprites/furniture/furniture-painting.png',
+};
 
 export class RoomEditor {
   private scene: BABYLON.Scene;
@@ -55,6 +78,13 @@ export class RoomEditor {
   // Tracks changes in this edit session
   private pendingChanges: Map<string, FurniturePlacement> = new Map();
   private onModeChange?: (inEditMode: boolean) => void;
+
+  // Tray supply for the current edit session: server inventory plus committed
+  // draft removals minus unsaved new placements. The x1 double-place guard and
+  // the live tray both read from this, so they cannot drift apart.
+  private draft = new DecoratorDraft();
+  private inventoryNames = new Map<string, string>();
+  private pendingCommits = new Set<string>();
 
   constructor(
     scene: BABYLON.Scene,
@@ -392,6 +422,19 @@ export class RoomEditor {
   // ─── Furniture Placement ──────────────────────────────────────────────────
   private async placeFurnitureFromGhost(): Promise<void> {
     if (this.isPlacing || !this.ghostMesh || !this.ghostItemId || !this.ghostAssetUrl) return;
+
+    // Never start a placement the draft cannot pay for. This is the client-side
+    // half of the x1 guarantee; the server re-validates atomically on Save.
+    if (!this.draft.canPlace(this.ghostItemId)) {
+      this.clearGhostMesh();
+      showToast({
+        icon: '⚠️',
+        title: 'No more available',
+        subtitle: `You have 0 ${this.ghostItemId} left to place.`,
+      });
+      return;
+    }
+
     this.isPlacing = true;
     try {
       const pos = this.ghostMesh.position.clone();
@@ -435,7 +478,27 @@ export class RoomEditor {
 
       this.clearGhostMesh();
       if (placedItem) {
+        if (!this.draft.tryPlace(placement.itemId)) {
+          // The tray guard should have prevented this; roll back rather than
+          // persist a second copy of an x1 item.
+          this.pendingChanges.delete(tempId);
+          this.furnitureManager.removeItem(tempId);
+          showToast({
+            icon: '⚠️',
+            title: 'No more available',
+            subtitle: `You have 0 ${placement.itemId} left to place.`,
+          });
+          return;
+        }
+        this.refreshTrayCounts();
         this.showSelectedToolbar(placedItem);
+      } else {
+        this.pendingChanges.delete(tempId);
+        showToast({
+          icon: '❌',
+          title: 'Could not place',
+          subtitle: 'The furniture model failed to load. Please try again.',
+        });
       }
     } finally {
       this.isPlacing = false;
@@ -467,14 +530,15 @@ export class RoomEditor {
     }
   }
 
-  removeFurniture(id: string): void {
+  removeFurniture(id: string, options: { commit?: boolean } = {}): void {
+    const item = this.furnitureManager.allPlaced.get(id);
     this.furnitureManager.removeItem(id);
     if (this.pendingChanges.has(id)) {
       this.pendingChanges.get(id)!.isRemoved = true;
     } else {
       this.pendingChanges.set(id, {
         id,
-        itemId: '',
+        itemId: item?.itemId ?? '',
         assetUrl: '',
         x: 0,
         y: 0,
@@ -487,8 +551,72 @@ export class RoomEditor {
         isRemoved: true,
       });
     }
+
+    if (item) {
+      // Update the tray immediately: Put Away returns the item to supply even
+      // before the server confirms the commit.
+      this.draft.remove(item.itemId);
+      this.refreshTrayCounts();
+    }
+
     this.removeContextMenu();
     this.selectedFurniture = null;
+
+    // Put Away commits immediately so it cannot be undone by a later Cancel.
+    // Move stays a draft removal so the swap is saved atomically with the rest.
+    if (options.commit && item) {
+      void this.commitRemoval(id, item.itemId);
+    }
+  }
+
+  /** Remove a placed item and commit it to the server right away. */
+  private putAwayFurniture(id: string): void {
+    this.removeFurniture(id, { commit: true });
+  }
+
+  /**
+   * Commit one draft removal through the existing atomic delete endpoint.
+   * On failure the removal stays in the draft and Save will commit it, so a
+   * transient network error never loses the user's intent.
+   */
+  private async commitRemoval(id: string, itemId: string): Promise<void> {
+    this.pendingCommits.add(id);
+    try {
+      const token = authService.token || (await authService.getToken()) || '';
+      const csrfToken = authService.getCsrfToken();
+      const headers: Record<string, string> = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+
+      const res = await fetch(`${SERVER_URL}/api/rooms/${this.roomId}/furniture/${id}`, {
+        method: 'DELETE',
+        headers,
+        credentials: 'include',
+      });
+
+      if (!res.ok) {
+        showToast({
+          icon: '⚠️',
+          title: 'Put Away not confirmed',
+          subtitle: 'The removal will be included in your next Save.',
+        });
+        return;
+      }
+
+      this.draft.commitRemoval(itemId);
+      this.pendingChanges.delete(id);
+      // Re-fetch and re-render the tray so an item that was spent (0 inventory)
+      // reappears with its returned unit; unsaved draft deltas are preserved.
+      void this.refreshTrayPreservingDraft();
+    } catch {
+      showToast({
+        icon: '⚠️',
+        title: 'Put Away not confirmed',
+        subtitle: 'Check your connection. The removal will be included in your next Save.',
+      });
+    } finally {
+      this.pendingCommits.delete(id);
+    }
   }
 
   // ─── Grid Snapping ────────────────────────────────────────────────────────
@@ -533,17 +661,14 @@ export class RoomEditor {
       {
         label: '✋ Move',
         action: () => {
-          this.removeFurniture(item.id);
+          this.removeFurniture(item.id, { commit: false });
           this.startPlacement(item.itemId, `/assets/furniture/${item.itemId}.glb`);
         },
       },
-      {
-        label: '🔄 Rotate 90°',
-        action: () => this.cycleRotation(),
-      },
+      { label: '🔄 Rotate 90°', action: () => this.cycleRotation() },
       {
         label: '🗑️ Put Away',
-        action: () => this.removeFurniture(item.id),
+        action: () => this.putAwayFurniture(item.id),
       },
     ];
 
@@ -653,7 +778,7 @@ export class RoomEditor {
     `;
     btnMove.onclick = () => {
       const itemId = item.itemId;
-      this.removeFurniture(item.id);
+      this.removeFurniture(item.id, { commit: false });
       this.removeSelectedToolbar();
       this.startPlacement(itemId, `/assets/furniture/${itemId}.glb`);
     };
@@ -689,7 +814,7 @@ export class RoomEditor {
       cursor: pointer;
     `;
     btnRemove.onclick = () => {
-      this.removeFurniture(item.id);
+      this.putAwayFurniture(item.id);
       this.removeSelectedToolbar();
     };
 
@@ -743,26 +868,40 @@ export class RoomEditor {
 
   // ─── Inventory Panel ──────────────────────────────────────────────────────
   private buildInventoryPanel(): void {
-    /** Map furniture itemId → dedicated UI icon path */
-    const FURNITURE_ICONS: Record<string, string> = {
-      'furniture-chair':      '/assets/sprites/furniture/furniture-chair.png',
-      'furniture-table':      '/assets/sprites/furniture/furniture-table.png',
-      'furniture-sofa':       '/assets/sprites/furniture/furniture-sofa.png',
-      'furniture-bookshelf':  '/assets/sprites/furniture/furniture-bookshelf.png',
-      'furniture-plant':      '/assets/sprites/furniture/furniture-plant.png',
-      'furniture-lamp':       '/assets/sprites/furniture/furniture-lamp.png',
-      'furniture-rug':        '/assets/sprites/furniture/furniture-rug.png',
-      'furniture-painting':   '/assets/sprites/furniture/furniture-painting.png',
-      // Legacy fallback keys without prefix
-      'chair':                '/assets/sprites/furniture/furniture-chair.png',
-      'table':                '/assets/sprites/furniture/furniture-table.png',
-      'sofa':                 '/assets/sprites/furniture/furniture-sofa.png',
-      'bookshelf':            '/assets/sprites/furniture/furniture-bookshelf.png',
-      'plant':                '/assets/sprites/furniture/furniture-plant.png',
-      'lamp':                 '/assets/sprites/furniture/furniture-lamp.png',
-      'rug':                  '/assets/sprites/furniture/furniture-rug.png',
-      'painting':             '/assets/sprites/furniture/furniture-painting.png',
-    };
+    // A new edit session starts from the server inventory snapshot; any
+    // previous draft deltas are discarded with the panel.
+    this.draft = new DecoratorDraft();
+    this.inventoryNames.clear();
+    this.pendingCommits.clear();
+
+    if (!document.getElementById('editor-icon-styles')) {
+      const style = document.createElement('style');
+      style.id = 'editor-icon-styles';
+      style.textContent = `
+        @keyframes editorIconShimmer {
+          0% { background-position: 200% 0; }
+          100% { background-position: -200% 0; }
+        }
+        .editor-icon-slot { position: relative; }
+        .editor-icon-skeleton {
+          position: absolute;
+          inset: 2px;
+          border-radius: 6px;
+          background: linear-gradient(90deg, #1b1b2f 25%, #2c2c48 50%, #1b1b2f 75%);
+          background-size: 200% 100%;
+          animation: editorIconShimmer 1.2s linear infinite;
+        }
+        .editor-inventory-item-btn:disabled {
+          opacity: 0.45;
+          cursor: not-allowed;
+        }
+        .editor-inventory-item-btn:disabled .editor-qty {
+          color: #ef4444;
+        }
+      `;
+      document.head.appendChild(style);
+    }
+
     const panel = document.createElement('div');
     panel.id = 'room-editor-inventory';
     panel.style.cssText = `
@@ -953,99 +1092,36 @@ export class RoomEditor {
 
         const items: Array<{ itemId: string; name: string; assetUrl: string; quantity: number }> = await res.json();
         if (!items.length) {
+          this.draft = new DecoratorDraft();
           list.innerHTML = '<p style="color:#888; font-size:9.5pt;">No furniture owned.</p>';
           return;
         }
 
+        // Snapshot the server supply. The live tray is this baseline adjusted
+        // by the current draft's removals/placements, never a stale list.
+        const base = new Map<string, number>();
+        const names = new Map<string, string>();
+        for (const item of items) {
+          base.set(item.itemId, item.quantity);
+          names.set(item.itemId, item.name);
+        }
+        this.draft = new DecoratorDraft(base);
+        this.inventoryNames = names;
+
         list.innerHTML = '';
-        items.forEach((item) => {
-          const iconUrl = FURNITURE_ICONS[item.itemId] ?? null;
-          const btn = document.createElement('button');
-          btn.title = `Place ${item.name}`;
-          btn.className = 'editor-inventory-item-btn';
-          btn.setAttribute('data-item-id', item.itemId);
-          btn.style.cssText = `
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            width: 100%;
-            background: #0f0f23;
-            border: 1px solid #2a2a4a;
-            border-radius: 6px;
-            color: #e0e0e0;
-            padding: 6px 10px;
-            margin-bottom: 8px;
-            text-align: left;
-            cursor: pointer;
-            font-size: 10pt;
-            transition: border-color 150ms;
-          `;
-
-          // Icon element — image with emoji fallback
-          const iconEl = document.createElement('div');
-          iconEl.style.cssText = 'width: 44px; height: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: rgba(255,255,255,0.05); overflow: hidden;';
-          if (iconUrl) {
-            const img = document.createElement('img');
-            img.src = assetUrl(iconUrl);
-            img.alt = item.name;
-            img.width = 40;
-            img.height = 40;
-            img.style.cssText = 'object-fit: contain; image-rendering: pixelated;';
-            img.onerror = () => {
-              img.style.display = 'none';
-              const fallback = document.createElement('span');
-              fallback.textContent = '🛋️';
-              fallback.style.fontSize = '22px';
-              iconEl.appendChild(fallback);
-            };
-            iconEl.appendChild(img);
-          } else {
-            iconEl.innerHTML = '<span style="font-size:22px;">🛋️</span>';
-          }
-          btn.appendChild(iconEl);
-
-          // Label + quantity
-          const labelEl = document.createElement('span');
-          labelEl.style.cssText = 'flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
-          labelEl.textContent = `${item.name}`;
-          const qtyEl = document.createElement('span');
-          qtyEl.style.cssText = 'font-size: 8.5pt; color: #94a3b8; margin-left: 4px; white-space: nowrap;';
-          qtyEl.textContent = `×${item.quantity}`;
-          labelEl.appendChild(qtyEl);
-          btn.appendChild(labelEl);
-          btn.addEventListener('mouseenter', () => {
-            if (!btn.classList.contains('active-item')) btn.style.borderColor = '#4ecdc4';
-          });
-          btn.addEventListener('mouseleave', () => {
-            if (!btn.classList.contains('active-item')) btn.style.borderColor = '#2a2a4a';
-          });
-          btn.addEventListener('click', () => {
-            list.querySelectorAll('.editor-inventory-item-btn').forEach((b) => {
-              (b as HTMLElement).style.borderColor = '#2a2a4a';
-              (b as HTMLElement).style.background = '#0f0f23';
-              b.classList.remove('active-item');
-            });
-            btn.classList.add('active-item');
-            btn.style.borderColor = '#4ecdc4';
-            btn.style.background = 'rgba(78, 205, 196, 0.2)';
-            showToast({
-              icon: '🛋️',
-              title: `Placing ${item.name}`,
-              subtitle: 'Click anywhere on the room floor to place. Press [R] to rotate.',
-            });
-            this.startPlacement(item.itemId, item.assetUrl);
-          });
-          list.appendChild(btn);
-        });
+        items.forEach((item) => list.appendChild(this.createInventoryItemButton(item)));
       } catch (err) {
         if (typeof process === 'undefined' || process.env.NODE_ENV !== 'test') {
           debugLog.error('[RoomEditor] Error loading inventory:', err);
         }
+        // Fail closed: with no server snapshot, nothing can be placed.
+        this.draft = new DecoratorDraft();
         list.innerHTML = '<p style="color:#ef4444; font-size:9pt;">Error loading inventory</p>';
       }
     };
 
     loadInventory();
+    this.refreshTrayCounts();
 
     // Save & Cancel Action Buttons
     const footer = document.createElement('div');
@@ -1093,6 +1169,192 @@ export class RoomEditor {
 
   private removeInventoryPanel(): void {
     document.getElementById('room-editor-inventory')?.remove();
+  }
+
+  /**
+   * Reconcile every tray row with the draft. The quantity label is the number
+   * still placeable (server inventory + draft removals - draft placements), and
+   * an exhausted item is disabled so the x1 case cannot be clicked at all.
+   */
+  private refreshTrayCounts(): void {
+    const panel = document.getElementById('room-editor-inventory');
+    if (!panel) return;
+
+    panel.querySelectorAll<HTMLButtonElement>('.editor-inventory-item-btn').forEach((btn) => {
+      const itemId = btn.getAttribute('data-item-id');
+      if (!itemId) return;
+      const available = this.draft.available(itemId);
+      const qtyEl = btn.querySelector('.editor-qty');
+      if (qtyEl) qtyEl.textContent = `×${available}`;
+      btn.disabled = available <= 0;
+      btn.classList.toggle('out-of-stock', available <= 0);
+      const name = this.inventoryNames.get(itemId) || itemId;
+      btn.title = available > 0 ? `Place ${name}` : `No ${name} left to place`;
+    });
+  }
+
+  private createInventoryItemButton(item: {
+    itemId: string;
+    name: string;
+    assetUrl: string;
+    quantity: number;
+  }): HTMLButtonElement {
+    const iconUrl = FURNITURE_ICONS[item.itemId] ?? null;
+    const btn = document.createElement('button');
+    btn.title = `Place ${item.name}`;
+    btn.className = 'editor-inventory-item-btn';
+    btn.setAttribute('data-item-id', item.itemId);
+    btn.style.cssText = `
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      background: #0f0f23;
+      border: 1px solid #2a2a4a;
+      border-radius: 6px;
+      color: #e0e0e0;
+      padding: 6px 10px;
+      margin-bottom: 8px;
+      text-align: left;
+      cursor: pointer;
+      font-size: 10pt;
+      transition: border-color 150ms;
+    `;
+
+    // Icon element — shimmer placeholder until the thumbnail loads, then the
+    // image (or an emoji fallback if the asset is missing).
+    const iconEl = document.createElement('div');
+    iconEl.className = 'editor-icon-slot';
+    iconEl.style.cssText = 'width: 44px; height: 44px; flex-shrink: 0; position: relative; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: rgba(255,255,255,0.05); overflow: hidden;';
+    if (iconUrl) {
+      const skeleton = document.createElement('span');
+      skeleton.className = 'editor-icon-skeleton';
+      iconEl.appendChild(skeleton);
+
+      const img = document.createElement('img');
+      img.src = assetUrl(iconUrl);
+      img.alt = item.name;
+      img.width = 40;
+      img.height = 40;
+      img.style.cssText = 'object-fit: contain; image-rendering: pixelated; opacity: 0;';
+
+      const settle = () => {
+        skeleton.remove();
+        img.style.opacity = '1';
+      };
+      const showFallback = () => {
+        skeleton.remove();
+        img.style.display = 'none';
+        const fallback = document.createElement('span');
+        fallback.textContent = '🛋️';
+        fallback.style.cssText = 'font-size: 22px; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;';
+        iconEl.appendChild(fallback);
+      };
+
+      img.addEventListener('load', settle, { once: true });
+      img.addEventListener('error', showFallback, { once: true });
+      iconEl.appendChild(img);
+      // Cached images may finish before the listeners above fire.
+      if (img.complete) {
+        if (img.naturalWidth > 0) settle();
+        else showFallback();
+      }
+    } else {
+      iconEl.innerHTML = '<span style="font-size:22px;">🛋️</span>';
+    }
+    btn.appendChild(iconEl);
+
+    // Label + quantity
+    const labelEl = document.createElement('span');
+    labelEl.style.cssText = 'flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
+    labelEl.textContent = `${item.name}`;
+    const qtyEl = document.createElement('span');
+    qtyEl.className = 'editor-qty';
+    qtyEl.style.cssText = 'font-size: 8.5pt; color: #94a3b8; margin-left: 4px; white-space: nowrap;';
+    qtyEl.textContent = `×${item.quantity}`;
+    labelEl.appendChild(qtyEl);
+    btn.appendChild(labelEl);
+    btn.addEventListener('mouseenter', () => {
+      if (!btn.classList.contains('active-item')) btn.style.borderColor = '#4ecdc4';
+    });
+    btn.addEventListener('mouseleave', () => {
+      if (!btn.classList.contains('active-item')) btn.style.borderColor = '#2a2a4a';
+    });
+    btn.addEventListener('click', () => {
+      if (!this.draft.canPlace(item.itemId)) {
+        showToast({
+          icon: '⚠️',
+          title: 'No more available',
+          subtitle: `You have 0 ${item.name} left to place.`,
+        });
+        return;
+      }
+      document.querySelectorAll('.editor-inventory-item-btn').forEach((b) => {
+        (b as HTMLElement).style.borderColor = '#2a2a4a';
+        (b as HTMLElement).style.background = '#0f0f23';
+        b.classList.remove('active-item');
+      });
+      btn.classList.add('active-item');
+      btn.style.borderColor = '#4ecdc4';
+      btn.style.background = 'rgba(78, 205, 196, 0.2)';
+      showToast({
+        icon: '🛋️',
+        title: `Placing ${item.name}`,
+        subtitle: 'Click anywhere on the room floor to place. Press [R] to rotate.',
+      });
+      this.startPlacement(item.itemId, item.assetUrl);
+    });
+    return btn;
+  }
+
+  private async fetchFurnitureInventory(): Promise<Array<{ itemId: string; name: string; assetUrl: string; quantity: number }> | null> {
+    try {
+      const token = authService.token || (await authService.getToken()) || '';
+      const headers: Record<string, string> = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch(`${SERVER_URL}/api/users/me/inventory?type=furniture`, {
+        headers,
+        credentials: 'include',
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as Array<{ itemId: string; name: string; assetUrl: string; quantity: number }>;
+    } catch {
+      return null;
+    }
+  }
+
+  private renderInventoryRows(items: Array<{ itemId: string; name: string; assetUrl: string; quantity: number }>): void {
+    const list = document.querySelector('#editor-inventory-list');
+    if (!list) return;
+    list.innerHTML = '';
+    if (items.length === 0) {
+      list.innerHTML = '<p style="color:#888; font-size:9.5pt;">No furniture owned.</p>';
+      return;
+    }
+    items.forEach((item) => list.appendChild(this.createInventoryItemButton(item)));
+    this.refreshTrayCounts();
+  }
+
+  /**
+   * Re-fetch inventory after a committed Put Away and re-render the tray while
+   * keeping unsaved draft deltas. This adds a row for an item that was spent
+   * (0 inventory) and is returned by Put Away, which the original static tray
+   * could not show.
+   */
+  private refreshTrayPreservingDraft(): void {
+    void (async () => {
+      const items = await this.fetchFurnitureInventory();
+      if (!items) return;
+      const base = new Map<string, number>();
+      const names = new Map<string, string>();
+      for (const item of items) {
+        base.set(item.itemId, item.quantity);
+        names.set(item.itemId, item.name);
+      }
+      this.draft.refreshBaseKeepDeltas(base);
+      this.inventoryNames = new Map([...this.inventoryNames, ...names]);
+      this.renderInventoryRows(items);
+    })();
   }
 
 finishDecorating(): void {
@@ -1199,6 +1461,7 @@ const ghostPlacement = this.ghostMesh && this.ghostItemId && this.ghostAssetUrl
       }
 
       this.pendingChanges.clear();
+      this.draft.reset();
       this.removeSelectedToolbar();
       this.exitEditMode();
       await this.furnitureManager.loadRoomFurniture(this.roomId);
@@ -1224,17 +1487,61 @@ const ghostPlacement = this.ghostMesh && this.ghostItemId && this.ghostAssetUrl
   }
 
   cancelEdit(): void {
-    if (this.pendingChanges.size > 0) {
-      const confirmDiscard = window.confirm('You have unsaved furniture layout changes. Discard changes?');
-      if (!confirmDiscard) return;
+    if (this.pendingCommits.size > 0) {
+      showToast({
+        icon: '⏳',
+        title: 'Please wait',
+        subtitle: 'A Put Away is still being confirmed. Try again in a moment.',
+      });
+      return;
     }
+    if (this.pendingChanges.size === 0) {
+      // Nothing to discard: close without a pointless confirmation.
+      this.exitEditMode();
+      return;
+    }
+    if (!this.confirmDiscard()) return;
+
     // Reload furniture from server (discard pending changes)
+    this.draft.reset();
     this.furnitureManager.clear();
     this.furnitureManager.loadRoomFurniture(this.roomId);
     this.pendingChanges.clear();
     this.removeSelectedToolbar();
     this.exitEditMode();
     showToast({ icon: '↩️', title: 'Changes discarded' });
+  }
+
+  /**
+   * Confirm discard with an explicit, itemized warning. Put Away normally
+   * commits immediately and therefore is not listed; if a commit is still
+   * pending (e.g. a failed request), the user sees exactly which removals
+   * will be undone before choosing.
+   */
+  private confirmDiscard(): boolean {
+    const removals = [...this.pendingChanges.values()].filter((p) => p.isRemoved);
+    const additions = [...this.pendingChanges.values()].filter((p) => p.isNew);
+    const parts: string[] = [];
+
+    if (removals.length > 0) {
+      const labels = removals.map((p) => this.inventoryNames.get(p.itemId) || p.itemId || 'item');
+      parts.push(
+        `This will undo ${removals.length} Put Away removal${removals.length === 1 ? '' : 's'}: ${labels.join(', ')}.`
+      );
+    }
+    if (additions.length > 0) {
+      parts.push(`This will also undo ${additions.length} new placement${additions.length === 1 ? '' : 's'}.`);
+    }
+
+    if (parts.length === 0) {
+      return window.confirm('Discard your unsaved furniture layout changes?');
+    }
+
+    return window.confirm(
+      `Discard your unsaved furniture layout changes?\n\n${parts.join(
+        '\n'
+      )}\n\nOK discards everything; Cancel keeps your edits.`
+    );
   }
 
   dispose(): void {

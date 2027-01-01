@@ -162,6 +162,7 @@ router.post('/:id/furniture/layout', requireAuth, async (req: AuthRequest, res) 
 
   // Verify inventory for any net additions (delta > 0)
   const additions = [...inventoryDeltas.entries()].filter(([, d]) => d > 0);
+  const starterGrantItemIds = new Set<string>();
   if (additions.length > 0) {
     const neededItemIds = additions.map(([itemId]) => itemId);
     const userInventory = await prisma.inventory.findMany({
@@ -172,14 +173,22 @@ router.post('/:id/furniture/layout', requireAuth, async (req: AuthRequest, res) 
     });
     const invMap = new Map(userInventory.map((i) => [i.itemId, i.quantity]));
     const missing: string[] = [];
-
+    // A true starter grant is allowed only when the owner has zero of the item
+    // in both inventory and the room and requests exactly one. Anything else
+    // (including re-placing a chair already in the room) requires inventory,
+    // which prevents duplicating an x1 item.
     for (const [itemId, needed] of additions) {
       const available = invMap.get(itemId) || 0;
-      if (available < needed) {
-        // Room owners are granted 1 free placement allowance for starter furniture pieces
-        if (isOwner && STARTER_FURNITURE_ITEM_IDS.has(itemId) && available + 1 >= needed) {
-          continue;
-        }
+      const existingRoom = currentCounts.get(itemId) || 0;
+      const isStarterGrant =
+        isOwner &&
+        STARTER_FURNITURE_ITEM_IDS.has(itemId) &&
+        available === 0 &&
+        existingRoom === 0 &&
+        needed === 1;
+      if (isStarterGrant) {
+        starterGrantItemIds.add(itemId);
+      } else if (available < needed) {
         missing.push(itemId);
       }
     }
@@ -194,68 +203,87 @@ router.post('/:id/furniture/layout', requireAuth, async (req: AuthRequest, res) 
   }
 
   // Atomically apply inventory adjustments and update room furniture
-  await prisma.$transaction(async (tx) => {
-    for (const [itemId, delta] of inventoryDeltas.entries()) {
-      if (delta > 0) {
-        const inv = await tx.inventory.findUnique({
-          where: { userId_itemId: { userId, itemId } },
-        });
-        if (!inv || inv.quantity < delta) {
-          if (isOwner && STARTER_FURNITURE_ITEM_IDS.has(itemId) && (!inv || inv.quantity + 1 >= delta)) {
-            if (inv) {
-              await tx.inventory.delete({ where: { id: inv.id } });
-            }
-          } else {
-            throw new Error(`INSUFFICIENT_INVENTORY: Missing ${itemId}`);
+  // in the same transaction. Inventory is decremented with a conditional
+  // UPDATE, so concurrent saves cannot both spend the last unit of an x1
+  // item. The only exception is a true starter grant: an owner with zero of
+  // the item in inventory and zero in the room may place exactly one, with no
+  // inventory row to decrement. All other additions require ownership.
+  try {
+    await prisma.$transaction(async (tx) => {
+      for (const [itemId, delta] of inventoryDeltas.entries()) {
+        if (delta > 0) {
+          if (starterGrantItemIds.has(itemId)) {
+            // Starter grant: create the room row without an inventory decrement.
+            continue;
           }
-        } else if (inv.quantity === delta) {
-          await tx.inventory.delete({ where: { id: inv.id } });
-        } else {
-          await tx.inventory.update({
-            where: { id: inv.id },
+          const updated = await tx.inventory.updateMany({
+            where: { userId, itemId, quantity: { gte: delta } },
             data: { quantity: { decrement: delta } },
           });
-        }
-      } else if (delta < 0) {
-        const returnCount = Math.abs(delta);
-        const inv = await tx.inventory.findUnique({
-          where: { userId_itemId: { userId, itemId } },
-        });
-        if (inv) {
-          await tx.inventory.update({
-            where: { id: inv.id },
-            data: { quantity: { increment: returnCount } },
+          if (updated.count === 0) {
+            throw new Error(`INSUFFICIENT_INVENTORY: Missing ${itemId}`);
+          }
+          const remaining = await tx.inventory.findUnique({
+            where: { userId_itemId: { userId, itemId } },
+            select: { quantity: true },
           });
-        } else {
-          await tx.inventory.create({
-            data: { userId, itemId, quantity: returnCount },
+          if (remaining && remaining.quantity === 0) {
+            await tx.inventory.delete({ where: { userId_itemId: { userId, itemId } } });
+          }
+        } else if (delta < 0) {
+          const returnCount = Math.abs(delta);
+          const inv = await tx.inventory.findUnique({
+            where: { userId_itemId: { userId, itemId } },
           });
+          if (inv) {
+            await tx.inventory.update({
+              where: { id: inv.id },
+              data: { quantity: { increment: returnCount } },
+            });
+          } else {
+            await tx.inventory.create({
+              data: { userId, itemId, quantity: returnCount },
+            });
+          }
         }
       }
-    }
 
-    await tx.roomFurniture.deleteMany({ where: { roomId } });
-    if (activeItems.length > 0) {
-      await tx.roomFurniture.createMany({
-        data: activeItems.map((p) => {
-          const existing = p.id ? currentById.get(p.id) : undefined;
-          const placedBy = existing ? existing.placedBy : userId;
-          return {
-            roomId,
-            itemId: p.itemId,
-            placedBy,
-            x: p.x,
-            y: p.y,
-            z: p.z,
-            rotation: p.rotY,
-            scaleX: p.scaleX,
-            scaleY: p.scaleY,
-            scaleZ: p.scaleZ,
-          };
-        }),
+      await tx.roomFurniture.deleteMany({ where: { roomId } });
+      if (activeItems.length > 0) {
+        await tx.roomFurniture.createMany({
+          data: activeItems.map((p) => {
+            const existing = p.id ? currentById.get(p.id) : undefined;
+            const placedBy = existing ? existing.placedBy : userId;
+            return {
+              roomId,
+              itemId: p.itemId,
+              placedBy,
+              x: p.x,
+              y: p.y,
+              z: p.z,
+              rotation: p.rotY,
+              scaleX: p.scaleX,
+              scaleY: p.scaleY,
+              scaleZ: p.scaleZ,
+            };
+          }),
+        });
+      }
+    });
+  } catch (err) {
+    const message = getErrorMessage(err, '');
+    if (message.startsWith('INSUFFICIENT_INVENTORY')) {
+      const missingItemIds = [...inventoryDeltas.entries()]
+        .filter(([, delta]) => delta > 0)
+        .map(([itemId]) => itemId);
+      return res.status(403).json({
+        error: 'You do not own all placed furniture items in your inventory.',
+        code: 'ITEM_NOT_OWNED',
+        missingItemIds,
       });
     }
-  });
+    throw err;
+  }
 
   const refreshed = await prisma.roomFurniture.findMany({
     where: { roomId },
