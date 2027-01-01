@@ -1,0 +1,5 @@
+REPORT DONE
+report: reports/139-quest-completion-fix.md
+head: e46679a5770cc6736f7eb9b8fe0250171b870169
+gate: PASS 74 suites / 491 tests (reports/gate-139.done)
+checkpoint: this commit adds reports/ only; the gated code head is e46679a
