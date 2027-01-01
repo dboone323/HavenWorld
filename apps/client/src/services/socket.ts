@@ -8,6 +8,8 @@ import { debugLog } from '../utils/debugLog';
 // ─── Singleton guard ─────────────────────────────────────────────────────────
 
 let _socket: Socket | null = null;
+/** User id the current socket handshake is bound to; detects account switches. */
+let _boundUserId: string | null = null;
 
 /**
  * Registered listeners, kept as the source of truth so subscriptions made
@@ -109,7 +111,16 @@ export const socketService = {
    * `auth`, so a refreshed token is always sent — including on reconnects.
    */
   connect(): Socket {
-    if (_socket?.connected) return _socket;
+    if (_socket?.connected) {
+      const userId = authService.user?.id ?? null;
+      // Account switch: the live socket is bound to the previous user. Tear
+      // it down and re-handshake so the server/UI never stay as the old user.
+      if (userId && _boundUserId && userId !== _boundUserId) {
+        this.disconnect();
+      } else {
+        return _socket;
+      }
+    }
 
     // Disconnect any stale socket before creating a new one
     if (_socket) {
@@ -209,6 +220,7 @@ export const socketService = {
 
     // Re-attach listeners registered while no socket existed.
     attachRegisteredHandlers(_socket);
+    _boundUserId = authService.user?.id ?? null;
 
     return _socket;
   },
@@ -221,6 +233,7 @@ export const socketService = {
       _socket.disconnect();
       _socket = null;
     }
+    _boundUserId = null;
     emitStatus('disconnected');
   },
 
@@ -326,6 +339,22 @@ export const socketService = {
 
 // Wire auth logout to socket disconnect
 window.addEventListener('auth:logout', () => socketService.disconnect());
+
+// Account switch: if the live socket belongs to the previous user, replace
+// it so the server never keeps the old identity connected.
+window.addEventListener('auth:login', () => {
+  const userId = authService.user?.id ?? null;
+  if (!_socket) {
+    if (userId) _boundUserId = userId;
+    return;
+  }
+  if (userId && _boundUserId && userId !== _boundUserId) {
+    socketService.disconnect();
+    socketService.connect();
+  } else if (userId) {
+    _boundUserId = userId;
+  }
+});
 
 // Keep the socket's handshake token in sync when authService rotates it
 // (dispatched from auth.ts after a successful token refresh).

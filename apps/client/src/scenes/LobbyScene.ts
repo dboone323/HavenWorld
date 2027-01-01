@@ -207,8 +207,9 @@ export async function createLobbyScene(haven: HavenEngine): Promise<Scene> {
   };
 
   const onLogout = () => {
+    // The auth:logout listener owns navigation; keep this handler focused on
+    // the sign-out request so there is a single UI transition path.
     authService.logout();
-    SceneManager.getInstance().switchTo('login').catch(debugLog.error);
   };
 
   tabPublic?.addEventListener('click', onTabPublic);

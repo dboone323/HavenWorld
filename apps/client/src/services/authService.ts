@@ -41,6 +41,17 @@ export class AuthService {
   private _apiUrl: string;
   private _refreshPromise: Promise<boolean> | null = null;
   /**
+   * Monotonic session generation. Every sign-in intent, sign-out, or session
+   * invalidation bumps it. Async refresh/login/profile responses capture the
+   * generation they started under and drop themselves if it is stale, so a
+   * response that lands after sign-out or an account switch can never
+   * resurrect the previous identity (or overwrite the new one).
+   */
+  private _sessionEpoch = 0;
+  /** After an explicit sign-out, never silently refresh from the stale cookie. */
+  private _suppressRefresh = false;
+  private _logoutInFlight: Promise<void> | null = null;
+  /**
    * Whether a session has been established in this page (login/register or a
    * successful restore). Used to decide whether a failed refresh should sign
    * the user out with a reason or merely leave the login screen.
@@ -73,16 +84,21 @@ export class AuthService {
   }
 
   setSession(accessToken: string | null, user: AuthUser | null = null): void {
+    // A externally supplied session is a new session intent; invalidate any
+    // response that was already in flight for the previous one.
+    this._sessionEpoch++;
+    this._suppressRefresh = false;
     this._accessToken = accessToken;
     this._user = user;
     if (accessToken) this._sessionEstablished = true;
   }
 
   async me(): Promise<AuthUser | null> {
+    const epoch = this._sessionEpoch;
     // If not authenticated, try silent refresh once
     if (!this._accessToken) {
       const refreshed = await this.refresh();
-      if (!refreshed) return null;
+      if (!refreshed || epoch !== this._sessionEpoch) return null;
     }
 
     const token = await this.getToken();
@@ -95,6 +111,9 @@ export class AuthService {
       });
       if (!res.ok) return null;
       const data = await res.json();
+      // A sign-out or account switch may have landed while the profile was in
+      // flight; drop the stale response instead of overwriting the current UI.
+      if (epoch !== this._sessionEpoch) return null;
       this._user = data;
       return this._user;
     } catch {
@@ -130,24 +149,30 @@ export class AuthService {
   }
 
   async getToken(): Promise<string | null> {
-    if (!this._accessToken) {
+    const epoch = this._sessionEpoch;
+    let token = this._accessToken;
+    if (!token) {
       const refreshed = await this.refresh();
-      if (!refreshed || !this._accessToken) return null;
+      if (!refreshed || epoch !== this._sessionEpoch) return null;
+      token = this._accessToken;
+      if (!token) return null;
     }
 
-    const exp = parseJwtExp(this._accessToken);
-    const nowSeconds = Math.floor(Date.now() / 1000);
+    let exp = parseJwtExp(token);
+    let nowSeconds = Math.floor(Date.now() / 1000);
 
     // If expired or within 60s, silently refresh
     if (!exp || exp - nowSeconds <= 60) {
       const refreshed = await this.refresh();
-      if (!refreshed) {
-        this._accessToken = null;
-        return null;
-      }
+      if (!refreshed || epoch !== this._sessionEpoch) return null;
+      token = this._accessToken;
+      if (!token) return null;
+      exp = parseJwtExp(token);
+      nowSeconds = Math.floor(Date.now() / 1000);
     }
 
-    return this._accessToken;
+    if (epoch !== this._sessionEpoch) return null;
+    return token;
   }
 
   async register(
@@ -168,10 +193,18 @@ export class AuthService {
       throw new AuthError(err.error || err.message || 'Registration failed');
     }
     const data = await res.json();
+    const epoch = this._sessionEpoch;
     if (data.accessToken) {
+      if (epoch !== this._sessionEpoch) {
+        // A newer sign-in superseded this registration; don't apply it.
+        return data;
+      }
       this._accessToken = data.accessToken;
       this._user = data.user ?? null;
       this._sessionEstablished = true;
+      this._suppressRefresh = false;
+      // New session intent: invalidate any refresh that was already in flight.
+      this._sessionEpoch++;
       // Session established via register (auto-verified accounts get an
       // access token) — UI that depends on auth should reload its user data.
       this.emitLoginEvent();
@@ -179,11 +212,18 @@ export class AuthService {
     return data;
   }
 
-  async login(identifier: string, password: string): Promise<AuthUser> {
+  async login(identifier: string, password: string): Promise<AuthUser | null> {
     const isEmail = identifier.includes('@');
     const payload = isEmail
       ? { email: identifier.trim().toLowerCase(), password }
       : { username: identifier.trim(), password };
+
+    // A new sign-in is the latest session intent. Bumping the generation here
+    // means a login response for a previous account (or a refresh that was
+    // already in flight) is dropped when it lands, so it cannot overwrite the
+    // account the user just signed in as.
+    const epoch = ++this._sessionEpoch;
+    this._suppressRefresh = false;
 
     const res = await fetch(`${this._apiUrl}/auth/login`, {
       method: 'POST',
@@ -193,9 +233,15 @@ export class AuthService {
     });
 
     if (!res.ok) {
-      this._accessToken = null;
-      if (typeof localStorage !== 'undefined') {
-        localStorage.removeItem('haven_token');
+      // Only the newest login attempt may clear the current session; a stale
+      // attempt failing after a newer login succeeded must not erase it.
+      if (epoch === this._sessionEpoch) {
+        this._accessToken = null;
+        this._user = null;
+        this._sessionEstablished = false;
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem('haven_token');
+        }
       }
       const err = await res.json().catch(() => ({ message: 'Login failed' }));
       throw new AuthError(err.error || err.message || 'Login failed');
@@ -203,6 +249,10 @@ export class AuthService {
 
     const data = await res.json();
     if (data.accessToken) {
+      if (epoch !== this._sessionEpoch) {
+        // Superseded by a newer login or a sign-out while in flight.
+        return this._user;
+      }
       this._accessToken = data.accessToken;
       this._user = data.user ?? null;
       this._sessionEstablished = true;
@@ -242,20 +292,26 @@ export class AuthService {
   }
 
   private async _performRefresh(): Promise<boolean> {
+    if (this._suppressRefresh) return false;
+    const epoch = this._sessionEpoch;
     try {
       const res = await fetch(`${this._apiUrl}/auth/refresh`, {
         method: 'POST',
         credentials: 'include',
       });
       if (!res.ok) {
-        this.handleRefreshFailure();
+        this.handleRefreshFailure(epoch);
         return false;
       }
       const data = await res.json();
       if (data.accessToken) {
+        // Sign-out or a newer login may have landed while this refresh was in
+        // flight; drop the stale token instead of resurrecting the old session.
+        if (epoch !== this._sessionEpoch) return false;
         this._accessToken = data.accessToken;
         if (data.user) this._user = data.user;
         this._sessionEstablished = true;
+        this._suppressRefresh = false;
         // Let services/socket.ts re-attach the new token to the handshake.
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('auth:token-refreshed'));
@@ -266,61 +322,113 @@ export class AuthService {
         }
         return true;
       }
-      this.handleRefreshFailure();
+      this.handleRefreshFailure(epoch);
       return false;
     } catch {
-      this.handleRefreshFailure();
+      this.handleRefreshFailure(epoch);
       return false;
     }
   }
 
   /**
-   * A refresh failed. If this page had a session, clear it and announce a
-   * signed-out state with a visible reason; on a cold page load with no
-   * session there is nothing to sign out, so stay silent and let the login
-   * screen render normally.
+   * A refresh failed. If this refresh was still current and the page had a
+   * session, clear it and announce a signed-out state with a visible reason;
+   * a superseded refresh must never clear the new session. On a cold page
+   * load with no session there is nothing to sign out, so stay silent.
    */
-  private handleRefreshFailure(): void {
+  private handleRefreshFailure(epoch: number): void {
+    if (epoch !== this._sessionEpoch) return;
     if (!this._sessionEstablished) return;
     this.clearSession('Your session expired. Please sign in again.');
   }
 
   /**
-   * Clear the in-memory session and, when a reason is supplied, dispatch
-   * auth:logout with it so main.ts can show a clean signed-out state and a
-   * readable reason instead of leaving a 401 behind a signed-in UI.
+   * Clear the in-memory session, invalidate any in-flight refresh/login, and
+   * announce auth:logout (with an optional reason for UI feedback).
    */
   clearSession(reason?: string): void {
+    this._sessionEpoch++;
+    this._suppressRefresh = true;
     this._accessToken = null;
     this._user = null;
     this._sessionEstablished = false;
-    if (reason && typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent('auth:logout', { detail: { reason } })
-      );
-    }
-  }
-
-  async logout(): Promise<void> {
-    try {
-      // Logout clears an httpOnly cookie, so the server requires the
-      // double-submit CSRF header (cookie + X-CSRF-Token must match).
-      const csrf = this.getCsrfToken();
-      await fetch(`${this._apiUrl}/auth/logout`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: csrf ? { 'X-CSRF-Token': csrf } : undefined,
-      });
-    } catch {
-      // Ignore network errors on logout
-    }
-    this.clearSession();
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem('haven_token');
     }
     if (typeof window !== 'undefined') {
-      // No reason: this was an explicit logout, not an expiry.
+      window.dispatchEvent(
+        new CustomEvent('auth:logout', reason ? { detail: { reason } } : undefined)
+      );
+    }
+  }
+
+  /**
+   * Sign out locally immediately and unconditionally, then ask the server to
+   * revoke the refresh cookie. Local state and the socket must not wait for
+   * the server: if the request is offline or fails, the user is still signed
+   * out here, with a clear unconfirmed-sign-out signal.
+   */
+  async logout(): Promise<void> {
+    if (this._logoutInFlight) return this._logoutInFlight;
+    this._logoutInFlight = this._performLogout().finally(() => {
+      this._logoutInFlight = null;
+    });
+    return this._logoutInFlight;
+  }
+
+  private async _performLogout(): Promise<void> {
+    // Local sign-out generation: every subsequent login/logout bumps it, so
+    // a stale confirmation from a previous sign-out cannot be emitted.
+    this._sessionEpoch++;
+    const localEpoch = this._sessionEpoch;
+
+    // 1. Local sign-out is immediate: bump the generation, drop credentials,
+    //    and notify UI/socket before touching the network.
+    this._suppressRefresh = true;
+    this._accessToken = null;
+    this._user = null;
+    this._sessionEstablished = false;
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem('haven_token');
+    }
+    if (typeof window !== 'undefined') {
+      // socket.ts disconnects on this event; main.ts switches to the login
+      // scene. This happens before the logout request is even sent.
       window.dispatchEvent(new CustomEvent('auth:logout'));
+    }
+
+    // 2. Best-effort server revocation. Do not block local sign-out on it.
+    let confirmed = false;
+    try {
+      // Logout clears an httpOnly cookie, so the server requires the
+      // double-submit CSRF header (cookie + X-CSRF-Token must match).
+      const csrf = this.getCsrfToken();
+      const res = await fetch(`${this._apiUrl}/auth/logout`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: csrf ? { 'X-CSRF-Token': csrf } : undefined,
+      });
+      confirmed = res.ok;
+    } catch {
+      // Offline or network failure: the local session is still signed out.
+      confirmed = false;
+    }
+
+    // 3. If a new login/switch landed while the logout was in flight, the new
+    //    session is authoritative; don't emit a stale confirmation over it.
+    if (this._sessionEpoch !== localEpoch) return;
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('auth:signout-result', {
+          detail: {
+            confirmed,
+            reason: confirmed
+              ? undefined
+              : 'Signed out on this device, but the server could not confirm sign-out. Your session may still be active elsewhere.',
+          },
+        })
+      );
     }
   }
 
@@ -343,15 +451,9 @@ export class AuthService {
       throw new AuthError(err.error || 'Failed to delete account');
     }
 
-    this._accessToken = null;
-    this._user = null;
-    this._sessionEstablished = false;
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem('haven_token');
-    }
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('auth:logout'));
-    }
+    // Server revoked the account; mirror it locally and invalidate any
+    // in-flight refresh so this device cannot come back on a stale cookie.
+    this.clearSession();
   }
 
   async resendVerification(email: string): Promise<void> {

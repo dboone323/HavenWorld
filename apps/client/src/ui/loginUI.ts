@@ -103,8 +103,8 @@ export function mountLoginUI(): void {
 
     setLoading(true);
     try {
-      await authService.login(email, password);
-      transitionToLobby();
+      const user = await authService.login(email, password);
+      if (user) transitionToLobby();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Login failed.';
       showError(msg);
