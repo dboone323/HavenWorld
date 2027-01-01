@@ -109,7 +109,9 @@ export default defineConfig({
   ],
   webServer: !localStackEnabled ? undefined : [
     {
-      command: 'pnpm --filter server dev',
+      // ts-node/CJS cannot require the ESM-only badwords-list that bad-words
+      // depends on (ERR_REQUIRE_ESM), so boot the API with tsx instead.
+      command: 'pnpm --filter server exec tsx src/index.ts',
       env: serverEnv,
       url: `${SERVER_URL}/health`,
       reuseExistingServer: !process.env.CI,
