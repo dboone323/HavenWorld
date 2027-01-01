@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, AuthRequest } from '../middleware/auth';
 import { ShopService } from '../services/ShopService';
+import { DailyLoginRewardService } from '../services/DailyLoginRewardService';
 import { AnalyticsService } from '../services/AnalyticsService';
 import { z } from 'zod';
 import { getErrorMessage } from '../errors';
@@ -42,11 +43,19 @@ router.post('/buy', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
-// POST /api/shop/claim-daily — claim daily login streak
+// POST /api/shop/claim-daily — claim daily login streak (canonical, #123).
+// Same calendar rule, receipt and credit as /api/users/daily-claim.
 router.post('/claim-daily', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const result = await ShopService.claimDailyLogin(req.user!.userId);
-    return res.json(result);
+    const result = await DailyLoginRewardService.claim(req.user!.userId);
+    return res.json({
+      currentStreak: result.streak,
+      coinsAwarded: result.coinsAwarded,
+      gemsAwarded: result.gemsAwarded,
+      alreadyClaimed: result.alreadyClaimed,
+      coinBalance: result.coinBalance,
+      receipt: result.receipt,
+    });
   } catch (err: unknown) {
     return res.status(400).json({ error: getErrorMessage(err, 'Failed to claim daily reward') });
   }

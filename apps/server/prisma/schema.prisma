@@ -147,6 +147,7 @@ model User {
   tradesInitiated    TradeLog[]           @relation("TradeInitiator")
   tradesReceived     TradeLog[]           @relation("TradeReceiver")
   loginStreak        DailyLoginStreak?
+  dailyLoginClaims    DailyLoginClaim[]
   giftsSent          GiftTransaction[]    @relation("GiftSender")
   giftsReceived      GiftTransaction[]    @relation("GiftReceiver")
   pets               Pet[]
@@ -512,6 +513,24 @@ model DailyLoginStreak {
   lastLoginDate DateTime
 
   @@map("daily_login_streaks")
+}
+
+model DailyLoginClaim {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // UTC calendar day key (YYYY-MM-DD). The day boundary is UTC midnight and is
+  // stored as a plain day key so every write and read agrees without timezone
+  // conversion; the unique constraint below is the idempotency arbiter.
+  claimDate  String   @db.VarChar(10)
+  streakDay  Int
+  coins      Int
+  gems       Int
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, claimDate])
+  @@index([userId, createdAt])
+  @@map("daily_login_claims")
 }
 
 model GiftTransaction {
