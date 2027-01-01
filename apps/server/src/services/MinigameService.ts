@@ -1,5 +1,5 @@
 import { prisma } from '../prisma';
-import { QuestService } from './QuestService';
+import { QuestService, type QuestProgressCompletion } from './QuestService';
 import { AnalyticsService } from './AnalyticsService';
 
 export interface PizzaOrderPayload {
@@ -131,7 +131,7 @@ export class MinigameService {
     startOfWeek.setUTCHours(0, 0, 0, 0);
     startOfWeek.setUTCDate(startOfWeek.getUTCDate() - startOfWeek.getUTCDay());
 
-    return await prisma.$transaction(async (tx) => {
+    const { result, questCompletions } = await prisma.$transaction(async (tx) => {
       let capRecord = await tx.weeklyEarningsCap.findUnique({
         where: {
           userId_gameType_weekOf: {
@@ -180,8 +180,18 @@ export class MinigameService {
         },
       });
 
+      const questCompletions: QuestProgressCompletion[] = [];
       if (tier === 'PERFECT') {
-        await QuestService.incrementProgress(userId, 'PIZZA_PERFECT', 1);
+        // Run the quest progress/reward write in this same transaction so the
+        // pizza payment and the quest reward commit or roll back together.
+        // A nested transaction here would commit the reward separately and
+        // could leave a completed quest credited without the pizza payout.
+        questCompletions.push(
+          ...(await QuestService.incrementProgress(userId, 'PIZZA_PERFECT', 1, new Date(), {
+            tx,
+            emitEvents: false,
+          }))
+        );
       }
 
       void AnalyticsService.trackEvent('PIZZA_ORDER_SUBMIT', {
@@ -196,11 +206,20 @@ export class MinigameService {
       });
 
       return {
-        tier,
-        coinsEarned: actualAward,
-        combo,
-        weeklyRemaining: Math.max(0, spaceRemaining - actualAward),
+        result: {
+          tier,
+          coinsEarned: actualAward,
+          combo,
+          weeklyRemaining: Math.max(0, spaceRemaining - actualAward),
+        },
+        questCompletions,
       };
     });
+
+    // Emit only after the payment and quest reward have committed together, so
+    // a client never sees a completion for work that rolled back.
+    QuestService.emitCompletions(userId, questCompletions);
+
+    return { ...result, questCompletion: questCompletions[0] ?? null };
   }
 }

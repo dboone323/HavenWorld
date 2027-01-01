@@ -1,7 +1,7 @@
 import { prisma } from '../prisma';
 import { MinigameService, RECIPES, type PizzaOrderPayload } from './MinigameService';
 import { AnalyticsService } from './AnalyticsService';
-import { QuestService } from './QuestService';
+import { QuestService, type QuestProgressCompletion } from './QuestService';
 
 export interface PizzaOrderResult {
   tier: 'PERFECT' | 'GOOD' | 'FAIL';
@@ -12,6 +12,7 @@ export interface PizzaOrderResult {
   bonusTip: number;
   coinsEarned: number;
   weeklyRemaining: number;
+  questCompletion?: QuestProgressCompletion | null;
 }
 
 /**
@@ -154,7 +155,7 @@ export class PizzaService extends MinigameService {
     startOfWeek.setUTCHours(0, 0, 0, 0);
     startOfWeek.setUTCDate(startOfWeek.getUTCDate() - startOfWeek.getUTCDay());
 
-    return await prisma.$transaction(async (tx) => {
+    const { result, questCompletions } = await prisma.$transaction(async (tx) => {
       let capRecord = await tx.weeklyEarningsCap.findUnique({
         where: {
           userId_gameType_weekOf: {
@@ -203,8 +204,15 @@ export class PizzaService extends MinigameService {
         },
       });
 
+      const questCompletions: QuestProgressCompletion[] = [];
       if (tier === 'PERFECT') {
-        await QuestService.incrementProgress(userId, 'PIZZA_PERFECT', 1);
+        // Keep the pizza payment and quest reward in this one transaction.
+        questCompletions.push(
+          ...(await QuestService.incrementProgress(userId, 'PIZZA_PERFECT', 1, new Date(), {
+            tx,
+            emitEvents: false,
+          }))
+        );
       }
 
       void AnalyticsService.trackEvent('PIZZA_ORDER_SUBMIT', {
@@ -220,16 +228,24 @@ export class PizzaService extends MinigameService {
       });
 
       return {
-        tier,
-        baseCoins,
-        score,
-        streak,
-        streakMultiplier,
-        bonusTip,
-        coinsEarned: actualAward,
-        weeklyRemaining: Math.max(0, spaceRemaining - actualAward),
+        result: {
+          tier,
+          baseCoins,
+          score,
+          streak,
+          streakMultiplier,
+          bonusTip,
+          coinsEarned: actualAward,
+          weeklyRemaining: Math.max(0, spaceRemaining - actualAward),
+        },
+        questCompletions,
       };
     });
+
+    // Emit only after the payment and quest reward commit together.
+    QuestService.emitCompletions(userId, questCompletions);
+
+    return { ...result, questCompletion: questCompletions[0] ?? null };
   }
 
   static async trackPizzaOrderSubmit(userId: string, payload?: Record<string, unknown>) {
