@@ -39,6 +39,16 @@ interface PizzaOrderResult {
   coinsEarned: number;
   combo: number;
   weeklyRemaining?: number;
+  questCompletion?: {
+    questId: string;
+    title: string;
+    progress: number;
+    goal: number;
+    completed: boolean;
+    rewardCoins: number;
+    rewardGems: number;
+    awarded: boolean;
+  } | null;
 }
 
 interface PizzaSocketError {
@@ -279,12 +289,18 @@ export class PizzaScene {
     }
   }
 
-  /** Server-side rejections (bad payload, hourly cap, …) release the lock. */
+  // Server-side rejections (bad payload, hourly cap, transaction failure,
+  // …) release the lock. The server sends PIZZA_SUBMIT_ERROR for any pizza
+  // submit failure so a generic transaction error cannot leave the panel
+  // stuck on "waiting for kitchen" forever.
   private handleSubmitError(err: PizzaSocketError): void {
     if (!this.overlay || !this.submitInFlight) return;
     const message = err?.message ?? '';
-    // Only react to errors plausibly tied to our pizza submit.
-    if (!/pizza/i.test(message) && err?.code !== 'INVALID_PAYLOAD') return;
+    const isPizzaError =
+      /pizza/i.test(message) ||
+      err?.code === 'INVALID_PAYLOAD' ||
+      err?.code === 'PIZZA_SUBMIT_ERROR';
+    if (!isPizzaError) return;
     this.submitInFlight = false;
     this.stopTimer();
     this.setWaitingState(false);

@@ -1232,14 +1232,28 @@ export function registerSocketHandlers(io: Server): void {
       MinigameService.startOrder(userId, parsed.data.recipe);
     });
 
-    socket.on(SOCKET_EVENTS.PIZZA_ORDER_SUBMIT, async (rawData: unknown) => {
+    socket.on(SOCKET_EVENTS.PIZZA_ORDER_SUBMIT, async (rawData: unknown, ack?: (err?: unknown, response?: unknown) => void) => {
       const parsed = PizzaOrderSchema.safeParse(rawData);
-      if (!parsed.success) { socket.emit('error', { code: 'INVALID_PAYLOAD' }); return; }
+      if (!parsed.success) {
+        const error = { code: 'INVALID_PAYLOAD', message: 'Invalid pizza order payload' };
+        socket.emit('error', error);
+        if (typeof ack === 'function') ack(Object.assign(new Error(error.message), { code: error.code }));
+        return;
+      }
       try {
         const result = await MinigameService.submitPizzaOrder(userId, parsed.data);
         socket.emit(SOCKET_EVENTS.PIZZA_ORDER_RESULT, result);
+        // The event protocol above is authoritative; the ack is additive for
+        // clients that prefer a response callback. The first ack argument is
+        // null so clients using (err, response) receive the result as the
+        // second argument.
+        if (typeof ack === 'function') ack(null, result);
       } catch (err) {
-        socket.emit('error', { message: getErrorMessage(err, 'Pizza submission error') });
+        const error = { code: 'PIZZA_SUBMIT_ERROR', message: getErrorMessage(err, 'Pizza submission error') };
+        socket.emit('error', error);
+        if (typeof ack === 'function') {
+          ack(Object.assign(new Error(error.message), { code: error.code }));
+        }
       }
     });
 

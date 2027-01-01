@@ -6,6 +6,7 @@ import { audioEngine } from '../audio/AudioEngine';
 import { SERVER_URL } from '../config';
 import { escapeHtml } from '../utils/escapeHtml';
 import { showToast } from './ToastNotification';
+import { adjustCoinBalance } from './currency';
 
 type QuestPanelStatus = 'idle' | 'loading' | 'error' | 'ready';
 
@@ -146,6 +147,19 @@ export class QuestHUD {
           q.completed = true;
           this.render();
         }
+
+        // The coin HUD must include the quest reward, not just the pizza
+        // payment, or the balance stays stale until a full refresh.
+        if (data.rewardCoins > 0) adjustCoinBalance(data.rewardCoins);
+
+        const parts = [`+${data.rewardCoins} coins`];
+        if (data.rewardGems > 0) parts.push(`+${data.rewardGems} gems`);
+        showToast({
+          icon: '🎯',
+          title: 'Quest complete!',
+          subtitle: `${data.title} · ${parts.join(' + ')}`,
+          durationMs: 5000,
+        });
       }
     );
   }
