@@ -32,6 +32,7 @@ export async function truncateAllTables(): Promise<void> {
       "daily_login_streaks",
       "daily_login_claims",
       "trade_logs",
+      "trade_follow_ups",
       "tip_transactions",
       "guestbook_entries",
       "room_access_logs",

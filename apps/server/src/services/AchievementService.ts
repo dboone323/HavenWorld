@@ -1,3 +1,4 @@
+import type { Prisma, PrismaClient } from '@prisma/client';
 import { prisma } from '../prisma';
 import { redisClient } from '../redis';
 import { getIO } from '../sockets';
@@ -13,142 +14,174 @@ export interface AchievementCheckData {
 
 export class AchievementService {
   /**
-   * Checks and awards achievements based on triggered player actions
+   * Checks and awards achievements based on triggered player actions.
+   * Never throws: an auxiliary achievement must not take down the action that
+   * triggered it (same contract as before).
    */
   static async checkAndAward(userId: string, action: string, data?: AchievementCheckData) {
     try {
-      const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: {
-          id: true,
-          achievements: { select: { stamp: true } },
-          _count: {
-            select: {
-              fishCatches: true,
-              pets: true,
-            },
+      await this.runCheckAndAward(userId, action, data, prisma, true);
+    } catch (err) {
+      logger.error('[AchievementService] Error checking achievement:', err);
+    }
+  }
+
+  /**
+   * Same evaluation inside the caller's transaction, with errors allowed to
+   * propagate so an outbox row can only be marked DONE when the award really
+   * committed. Returns the stamps awarded by this pass.
+   */
+  static async checkAndAwardInTx(
+    userId: string,
+    action: string,
+    data: AchievementCheckData | undefined,
+    tx: Prisma.TransactionClient
+  ): Promise<string[]> {
+    return this.runCheckAndAward(userId, action, data, tx, false);
+  }
+
+  private static async runCheckAndAward(
+    userId: string,
+    action: string,
+    data: AchievementCheckData | undefined,
+    db: PrismaClient | Prisma.TransactionClient,
+    emit: boolean
+  ): Promise<string[]> {
+    const user = await db.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        achievements: { select: { stamp: true } },
+        _count: {
+          select: {
+            fishCatches: true,
+            pets: true,
           },
         },
+      },
+    });
+
+    if (!user) return [];
+
+    const existingStamps = new Set(user.achievements.map((a) => a.stamp));
+    const awarded: string[] = [];
+
+    const award = async (stampName: string) => {
+      if (existingStamps.has(stampName)) return;
+
+      await db.achievement.create({
+        data: {
+          userId,
+          stamp: stampName,
+        },
       });
+      existingStamps.add(stampName);
+      awarded.push(stampName);
 
-      if (!user) return;
-
-      const existingStamps = new Set(user.achievements.map((a) => a.stamp));
-
-      const award = async (stampName: string) => {
-        if (existingStamps.has(stampName)) return;
-
-        await prisma.achievement.create({
-          data: {
-            userId,
-            stamp: stampName,
-          },
-        });
-        existingStamps.add(stampName);
-
+      if (emit) {
         const io = getIO();
         if (io) {
           io.to(`user:${userId}`).emit(SOCKET_EVENTS.ACHIEVEMENT_UNLOCKED, {
             stamp: stampName,
           });
         }
-
-        // Check if player has completed all 19 to award "Legend of Haven"
-        if (existingStamps.size === 19 && !existingStamps.has('Legend of Haven')) {
-          await award('Legend of Haven');
-        }
-      };
-
-      // Evaluate rules
-      switch (action) {
-        case 'LOGIN':
-          await award('First Step');
-          break;
-
-        case 'CATCH_FISH':
-          if (data?.species === 'radiant_haven_koi' || data?.species === 'Radiant Haven Koi') {
-            await award('Master Angler');
-          }
-          if (user._count.fishCatches >= 50) {
-            await award('Fish and Chips');
-          }
-          break;
-
-        case 'ADOPT_PET':
-          await award('Pet Parent');
-          if (data?.petType === 'BABY_DRAGON') {
-            await award('Dragon Tamer');
-          }
-          break;
-
-        case 'SIGN_GUESTBOOK': {
-          const count = await prisma.guestbookEntry.count({ where: { authorId: userId } });
-          if (count >= 10) await award('Social Butterfly');
-          break;
-        }
-
-        case 'TIP_PLAYER': {
-          const tips = await prisma.tipTransaction.aggregate({
-            where: { senderId: userId },
-            _sum: { amount: true },
-          });
-          if ((tips._sum.amount || 0) >= 1000) await award('Tip Royale');
-          break;
-        }
-
-        case 'P2P_TRADE': {
-          const tradeCount = await prisma.tradeLog.count({
-            where: {
-              OR: [{ initiatorId: userId }, { receiverId: userId }],
-              status: 'COMPLETED',
-            },
-          });
-          if (tradeCount >= 10) await award('Trading Post');
-          break;
-        }
-
-        case 'CRAFT_ITEM': {
-          const craftCount = await prisma.craftingQueue.count({
-            where: { userId, claimed: true },
-          });
-          if (craftCount >= 20) await award('Craft Master');
-          break;
-        }
-
-        case 'PLACE_FURNITURE': {
-          const furnitureCount = await prisma.roomFurniture.count({
-            where: { placedBy: userId },
-          });
-          if (furnitureCount >= 20) await award('Sanctuary Decorator');
-          break;
-        }
-
-        case 'STREAK_UPDATE':
-          if (typeof data?.streak === 'number' && data.streak >= 7) await award('Streaker');
-          if (typeof data?.streak === 'number' && data.streak >= 30) await award('Loyal Haven');
-          break;
-
-        case 'GIFT_SENT': {
-          const giftCount = await prisma.giftTransaction.count({ where: { senderId: userId } });
-          if (giftCount >= 5) await award('Generous Soul');
-          break;
-        }
-
-        case 'DOORBELL_ADMIT': {
-          const admitCount = await prisma.roomAccessLog.count({
-            where: { room: { ownerId: userId } },
-          });
-          if (admitCount >= 10) await award('Good Neighbor');
-          break;
-        }
-
-        case 'DISCOVER_SECRET_ROOM':
-          await award('Secret Explorer');
-          break;
       }
-    } catch (err) {
-      logger.error('[AchievementService] Error checking achievement:', err);
+
+      // Check if player has completed all 19 to award "Legend of Haven"
+      if (existingStamps.size === 19 && !existingStamps.has('Legend of Haven')) {
+        await award('Legend of Haven');
+      }
+    };
+
+    // Evaluate rules
+    switch (action) {
+      case 'LOGIN':
+        await award('First Step');
+        break;
+
+      case 'CATCH_FISH':
+        if (data?.species === 'radiant_haven_koi' || data?.species === 'Radiant Haven Koi') {
+          await award('Master Angler');
+        }
+        if (user._count.fishCatches >= 50) {
+          await award('Fish and Chips');
+        }
+        break;
+
+      case 'ADOPT_PET':
+        await award('Pet Parent');
+        if (data?.petType === 'BABY_DRAGON') {
+          await award('Dragon Tamer');
+        }
+        break;
+
+      case 'SIGN_GUESTBOOK': {
+        const count = await db.guestbookEntry.count({ where: { authorId: userId } });
+        if (count >= 10) await award('Social Butterfly');
+        break;
+      }
+
+      case 'TIP_PLAYER': {
+        const tips = await db.tipTransaction.aggregate({
+          where: { senderId: userId },
+          _sum: { amount: true },
+        });
+        if ((tips._sum.amount || 0) >= 1000) await award('Tip Royale');
+        break;
+      }
+
+      case 'P2P_TRADE': {
+        const tradeCount = await db.tradeLog.count({
+          where: {
+            OR: [{ initiatorId: userId }, { receiverId: userId }],
+            status: 'COMPLETED',
+          },
+        });
+        if (tradeCount >= 10) await award('Trading Post');
+        break;
+      }
+
+      case 'CRAFT_ITEM': {
+        const craftCount = await db.craftingQueue.count({
+          where: { userId, claimed: true },
+        });
+        if (craftCount >= 20) await award('Craft Master');
+        break;
+      }
+
+      case 'PLACE_FURNITURE': {
+        const furnitureCount = await db.roomFurniture.count({
+          where: { placedBy: userId },
+        });
+        if (furnitureCount >= 20) await award('Sanctuary Decorator');
+        break;
+      }
+
+      case 'STREAK_UPDATE':
+        if (typeof data?.streak === 'number' && data.streak >= 7) await award('Streaker');
+        if (typeof data?.streak === 'number' && data.streak >= 30) await award('Loyal Haven');
+        break;
+
+      case 'GIFT_SENT': {
+        const giftCount = await db.giftTransaction.count({ where: { senderId: userId } });
+        if (giftCount >= 5) await award('Generous Soul');
+        break;
+      }
+
+      case 'DOORBELL_ADMIT': {
+        const admitCount = await db.roomAccessLog.count({
+          where: { room: { ownerId: userId } },
+        });
+        if (admitCount >= 10) await award('Good Neighbor');
+        break;
+      }
+
+      case 'DISCOVER_SECRET_ROOM':
+        await award('Secret Explorer');
+        break;
     }
+
+    return awarded;
   }
 
   /**
