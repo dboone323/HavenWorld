@@ -275,12 +275,27 @@ export function registerSocketHandlers(io: Server): void {
     });
 
     // ── auth:join ─────────────────────────────────────────────────────────────
+    // Serialize admissions per connection. The client emits auth:join twice
+    // on first connect (the queued initial join plus the connected-status
+    // resync); overlapping leave/re-join cycles would tear the room down
+    // between them and drop its cached furniture. A duplicate that waits for
+    // the in-flight admission becomes an idempotent state re-sync below.
+    const pendingAuthJoins = new Map<string, Promise<void>>();
     socket.on(SOCKET_EVENTS.AUTH_JOIN, async (rawData: unknown) => {
       const parsed = JoinRoomSchema.safeParse(rawData);
       if (!parsed.success) {
         socket.emit(SOCKET_EVENTS.ERROR, { code: 'INVALID_PAYLOAD', details: parsed.error.flatten() });
         return;
       }
+
+      const previousJoin = pendingAuthJoins.get(socket.id) ?? Promise.resolve();
+      let releaseJoin!: () => void;
+      const joinGate = new Promise<void>((resolve) => {
+        releaseJoin = resolve;
+      });
+      pendingAuthJoins.set(socket.id, joinGate);
+      await previousJoin;
+
       const { roomId, password } = parsed.data;
       try {
         // Check ban status
@@ -368,6 +383,27 @@ export function registerSocketHandlers(io: Server): void {
           socket.emit(SOCKET_EVENTS.AUTH_ERROR, {
             code: 'ROOM_NOT_FOUND',
             message: 'Room does not exist.',
+          });
+          return;
+        }
+
+        // Idempotent re-admission: this connection is already in the room.
+        // The client re-sends auth:join on first connect (queued initial join
+        // plus connected-status resync); re-running the leave/re-join would
+        // delete the room when this socket is the last occupant, rebuild it
+        // with empty furniture, and re-run the capacity check against the
+        // existing occupant. Re-emit the current room state instead.
+        if (roomManager.getPlayerRoom(socket.id) === roomId) {
+          socket.join(roomId);
+          const roomState = roomManager.getRoomState(roomId)!;
+          const clusterPlayers = await roomManager.getClusterRoomPlayers(roomId);
+          socket.emit(SOCKET_EVENTS.ROOM_STATE, {
+            roomId,
+            roomName: dbRoom?.name ?? roomId,
+            players: clusterPlayers,
+            furniture: roomState.furniture,
+            chatHistory: roomState.chatHistory,
+            mood: (dbRoom as { moodPreset?: string } | null)?.moodPreset ?? 'day',
           });
           return;
         }
@@ -513,6 +549,11 @@ export function registerSocketHandlers(io: Server): void {
           code: 'SERVER_ERROR',
           message: 'Failed to join room.',
         });
+      } finally {
+        if (pendingAuthJoins.get(socket.id) === joinGate) {
+          pendingAuthJoins.delete(socket.id);
+        }
+        releaseJoin();
       }
     });
 
