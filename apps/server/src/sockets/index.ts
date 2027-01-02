@@ -225,6 +225,12 @@ export async function flushArcadeSettlements(io: Server): Promise<void> {
 
 export function registerSocketHandlers(io: Server): void {
   ioInstance = io;
+
+  // §6.4: replay trade follow-ups still owed from before this process started.
+  // Durable boot recovery, no timer: the outbox rows carry the work.
+  void TradeManager.drainAllPendingTradeFollowUps().catch((err) =>
+    logger.error('[TradeManager] Boot follow-up recovery failed:', err)
+  );
   io.use(socketOriginMiddleware);
   io.use(socketAuthMiddleware);
 
@@ -1188,6 +1194,19 @@ export function registerSocketHandlers(io: Server): void {
 
     socket.on(SOCKET_EVENTS.TRADE_CONFIRM, async () => {
       await TradeManager.confirmTrade(userId);
+    });
+
+    // §6.4: explicit replay for a committed trade whose follow-up rows are
+    // still owed (e.g. the follow-up failed after the swap committed).
+    socket.on(SOCKET_EVENTS.TRADE_FOLLOWUP_RETRY, async (rawData: unknown) => {
+      const tradeId = (rawData as { tradeId?: string } | null)?.tradeId;
+      if (typeof tradeId !== 'string' || !tradeId) return;
+      try {
+        const result = await TradeManager.replayTradeFollowUps(tradeId);
+        socket.emit(SOCKET_EVENTS.TRADE_FOLLOWUP_RESULT, { tradeId, ...result });
+      } catch (err) {
+        socket.emit('error', { message: getErrorMessage(err, 'Follow-up replay failed') });
+      }
     });
 
     socket.on(SOCKET_EVENTS.TRADE_CANCEL, () => {

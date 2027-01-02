@@ -591,6 +591,42 @@ model WeeklyEarningsCap {
   @@map("weekly_earnings_caps")
 }
 
+enum TradeFollowUpKind {
+  QUEST_PROGRESS
+  ACHIEVEMENT
+}
+
+enum TradeFollowUpStatus {
+  PENDING
+  DONE
+}
+
+/// §6.4 trade follow-up outbox. A row means "this committed trade still owes
+/// its post-swap progression (quest progress and/or achievement check) to this
+/// player". Rows are written in the same transaction as the swap itself, so a
+/// crash or restart can neither lose a follow-up reward nor re-apply it: the
+/// row is the idempotency key, and it is marked DONE in the same transaction
+/// that applies the progress/reward. Players are told the swap succeeded as
+/// soon as it commits; a failed follow-up leaves the row PENDING for replay
+/// instead of cancelling a completed exchange.
+model TradeFollowUp {
+  id         String                @id @default(uuid())
+  tradeId    String
+  userId     String
+  kind       TradeFollowUpKind
+  actionType String?
+  amount     Int                   @default(1)
+  status     TradeFollowUpStatus   @default(PENDING)
+  attempts   Int                   @default(0)
+  lastError  String?
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
+
+  @@unique([tradeId, userId, kind])
+  @@index([status, createdAt])
+  @@map("trade_follow_ups")
+}
+
 /// §6.3 arcade payout outbox. A row means "this finished match still owes its
 /// payout". It is written the moment a board is decided and claimed (settledAt)
 /// in the same transaction that credits the coins, so a crash or restart can

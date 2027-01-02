@@ -90,6 +90,8 @@ export const SOCKET_EVENTS = {
   TRADE_COUNTDOWN:    'trade:countdown',
   TRADE_COMPLETE:     'trade:complete',
   TRADE_CANCELLED:    'trade:cancelled',
+  TRADE_FOLLOWUP_RETRY: 'trade:followup_retry',
+  TRADE_FOLLOWUP_RESULT: 'trade:followup_result',
 
   // ── Phase 3: Shop & Dual Currency (§6) ───────────────────────────────────
   BUY_ITEM:           'shop:buy_item',

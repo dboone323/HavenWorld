@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma';
 import { roomManager } from './RoomManager';
 import { getIO } from '../sockets';
-import { SOCKET_EVENTS, TradeOfferItem, TradeStateData } from '@havenworld/shared';
+import { SOCKET_EVENTS, TradeOfferItem, TradeStateData, QuestTemplate } from '@havenworld/shared';
 import { QuestService } from './QuestService';
 import { AchievementService } from './AchievementService';
 import { getErrorMessage } from '../errors';
@@ -372,10 +372,16 @@ export class TradeManager {
   }
 
   /**
-   * Executes atomic swap via Prisma $transaction
+   * Executes the swap and, in the same transaction, durably queues the
+   * post-swap progression (quest progress + achievement check) as follow-up
+   * rows. The committed swap result is reported independently of that
+   * follow-up: a failure in the follow-up can never cancel or fail an
+   * exchange that already committed, and the rows are replayed (at boot and
+   * on demand) exactly once.
    */
   private static async executeAtomicSwap(session: ActiveTradeSession) {
     const { initiatorId, receiverId, initiatorItems, receiverItems, initiatorCoins, receiverCoins } = session;
+    let tradeLogId: string | null = null;
 
     try {
       await prisma.$transaction(async (tx) => {
@@ -445,7 +451,7 @@ export class TradeManager {
         }
 
         // Audit Log
-        await tx.tradeLog.create({
+        const tradeLog = await tx.tradeLog.create({
           data: {
             initiatorId,
             receiverId,
@@ -457,30 +463,159 @@ export class TradeManager {
             completedAt: new Date(),
           },
         });
+        tradeLogId = tradeLog.id;
+
+        // §6.4 Follow-up receipts: committed with the swap so the progression
+        // cannot be lost by a crash between the swap and the reward. The unique
+        // (tradeId, userId, kind) key makes a replay a no-op. The key is the
+        // trade log id, so it is stable across restarts and reportable to the
+        // client with the completion.
+        await tx.tradeFollowUp.createMany({
+          data: [
+            {
+              tradeId: tradeLog.id,
+              userId: initiatorId,
+              kind: 'QUEST_PROGRESS',
+              actionType: 'P2P_TRADE',
+              amount: 1,
+            },
+            {
+              tradeId: tradeLog.id,
+              userId: receiverId,
+              kind: 'QUEST_PROGRESS',
+              actionType: 'P2P_TRADE',
+              amount: 1,
+            },
+            { tradeId: tradeLog.id, userId: initiatorId, kind: 'ACHIEVEMENT' },
+            { tradeId: tradeLog.id, userId: receiverId, kind: 'ACHIEVEMENT' },
+          ],
+          skipDuplicates: true,
+        });
       });
-
-      session.state = 'COMPLETED';
-      this.unlockTradeItems(session.id);
-      const pairKey = [initiatorId, receiverId].sort().join(':');
-      this.tradeCooldowns.set(pairKey, Date.now());
-
-      this.userActiveTrades.delete(initiatorId);
-      this.userActiveTrades.delete(receiverId);
-      this.sessions.delete(session.id);
-
-      const io = getIO();
-      if (io) {
-        io.to(`user:${initiatorId}`).emit(SOCKET_EVENTS.TRADE_COMPLETE, { summary: 'Trade completed successfully!' });
-        io.to(`user:${receiverId}`).emit(SOCKET_EVENTS.TRADE_COMPLETE, { summary: 'Trade completed successfully!' });
-      }
-
-      await QuestService.incrementProgress(initiatorId, 'P2P_TRADE', 1);
-      await QuestService.incrementProgress(receiverId, 'P2P_TRADE', 1);
-      await AchievementService.checkAndAward(initiatorId, 'P2P_TRADE');
-      await AchievementService.checkAndAward(receiverId, 'P2P_TRADE');
     } catch (err: unknown) {
+      // Pre-commit failure: nothing was committed, so cancelling is correct.
       logger.error('[TradeManager] Swap failed:', err);
       this.cancelTrade(initiatorId, getErrorMessage(err, 'Trade swap failed'));
+      return;
+    }
+
+    // Committed: report the swap result now, before/independent of follow-up.
+    session.state = 'COMPLETED';
+    this.unlockTradeItems(session.id);
+    const pairKey = [initiatorId, receiverId].sort().join(':');
+    this.tradeCooldowns.set(pairKey, Date.now());
+
+    this.userActiveTrades.delete(initiatorId);
+    this.userActiveTrades.delete(receiverId);
+    this.sessions.delete(session.id);
+
+    const io = getIO();
+    if (io) {
+      // tradeId is the durable follow-up key, included so a client can replay
+      // the progression after a restart or a transient failure.
+      const completion = { summary: 'Trade completed successfully!', tradeId: tradeLogId ?? undefined };
+      io.to(`user:${initiatorId}`).emit(SOCKET_EVENTS.TRADE_COMPLETE, completion);
+      io.to(`user:${receiverId}`).emit(SOCKET_EVENTS.TRADE_COMPLETE, completion);
+    }
+
+    // Follow-up: best-effort, recoverable. A failure here leaves PENDING rows
+    // for replay and must never change the result reported above.
+    try {
+      await this.drainTradeFollowUps(tradeLogId ?? session.id);
+    } catch (err) {
+      logger.error('[TradeManager] Trade follow-up left pending for replay:', err);
+    }
+  }
+
+  /**
+   * Applies pending follow-up rows for a trade, each in its own transaction
+   * together with the DONE marker, so an applied reward can never be applied
+   * twice and a failed one is never half-applied. Returns counts for the caller.
+   */
+  static async drainTradeFollowUps(tradeId: string, date: Date = new Date()): Promise<{ processed: number; remaining: number }> {
+    const pending = await prisma.tradeFollowUp.findMany({
+      where: { tradeId, status: 'PENDING' },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    let processed = 0;
+    for (const row of pending) {
+      try {
+        await prisma.$transaction(async (tx) => {
+          if (row.kind === 'QUEST_PROGRESS') {
+            const completions = await QuestService.incrementProgress(
+              row.userId,
+              row.actionType as QuestTemplate['actionType'],
+              row.amount,
+              date,
+              { tx, emitEvents: false }
+            );
+            if (completions.length > 0) QuestService.emitCompletions(row.userId, completions);
+          } else {
+            const awarded = await AchievementService.checkAndAwardInTx(row.userId, 'P2P_TRADE', undefined, tx);
+            if (awarded.length > 0) this.emitAchievements(row.userId, awarded);
+          }
+
+          await tx.tradeFollowUp.update({
+            where: { id: row.id },
+            data: { status: 'DONE', attempts: { increment: 1 }, lastError: null },
+          });
+        });
+        processed++;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        await prisma.tradeFollowUp.update({
+          where: { id: row.id },
+          data: { attempts: { increment: 1 }, lastError: message.slice(0, 500) },
+        }).catch((updateErr: unknown) => {
+          logger.error(`[TradeManager] Could not record follow-up failure for ${row.id}:`, updateErr);
+        });
+        logger.error(`[TradeManager] Trade follow-up ${row.id} failed (attempt ${row.attempts + 1}):`, err);
+      }
+    }
+
+    const remaining = await prisma.tradeFollowUp.count({ where: { tradeId, status: 'PENDING' } });
+    return { processed, remaining };
+  }
+
+  /**
+   * Replay entry point for a committed trade (socket client or ops). Safe to
+   * call any number of times: only PENDING rows are applied and each is
+   * marked DONE atomically with its effect.
+   */
+  static async replayTradeFollowUps(tradeId: string, date: Date = new Date()): Promise<{ processed: number; remaining: number }> {
+    return this.drainTradeFollowUps(tradeId, date);
+  }
+
+  /**
+   * Boot recovery: replay every trade whose follow-up rows are still owed.
+   * Durable, timer-free, and idempotent; a row that keeps failing stays
+   * PENDING with its last error for the next pass.
+   */
+  static async drainAllPendingTradeFollowUps(limit: number = 200, date: Date = new Date()): Promise<number> {
+    const tradedIds = await prisma.tradeFollowUp.findMany({
+      where: { status: 'PENDING' },
+      distinct: ['tradeId'],
+      take: limit,
+      select: { tradeId: true },
+    });
+
+    let processed = 0;
+    for (const { tradeId } of tradedIds) {
+      const result = await this.drainTradeFollowUps(tradeId, date);
+      processed += result.processed;
+      if (result.remaining > 0) {
+        logger.warn(`[TradeManager] ${result.remaining} trade follow-up(s) still pending for ${tradeId}`);
+      }
+    }
+    return processed;
+  }
+
+  private static emitAchievements(userId: string, stamps: string[]): void {
+    const io = getIO();
+    if (!io) return;
+    for (const stamp of stamps) {
+      io.to(`user:${userId}`).emit(SOCKET_EVENTS.ACHIEVEMENT_UNLOCKED, { stamp });
     }
   }
 
