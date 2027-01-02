@@ -5,6 +5,24 @@ import { createTestUser } from '../../../__tests__/helpers/factories';
 import { truncateAllTables } from '../../../__tests__/helpers/dbHelpers';
 import { getDailyQuests } from '@havenworld/shared';
 
+// Pin the daily rotation to a deterministic set that includes the 8-pizza
+// hard quest. The real rotation for 2027-01-02 has no PIZZA_PERFECT quest,
+// which made this suite depend on the UTC date; the production logic is not
+// date-dependent, only the fixture was. The medium quest is deliberately
+// non-pizza so only quest_pizza_hard advances and the coin assertions stay exact.
+jest.mock('@havenworld/shared', () => {
+  const actual = jest.requireActual<typeof import('@havenworld/shared')>('@havenworld/shared');
+  const byId = (id: string) => actual.QUEST_POOL.find((q) => q.id === id)!;
+  return {
+    ...actual,
+    getDailyQuests: () => [
+      byId('quest_fish_easy'),
+      byId('quest_trade_medium'),
+      byId('quest_pizza_hard'),
+    ],
+  };
+});
+
 const PIZZA_QUEST_ID = 'quest_pizza_hard';
 const MARGHERITA = {
   recipe: 'margherita' as const,
